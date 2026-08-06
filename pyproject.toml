@@ -1,14 +1,19 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "pygridfit"
-version = "0.1.7"
+version = "0.2.0"
 description = "Python Port of gridfit (John D'Errico, 2006)"
 authors = []
 requires-python = ">=3.10.0"
+# GPL rather than BSD because `hea` is GPL-3.0-or-later and every fitting path
+# imports it. NOTICE records the BSD-2 terms the ported gridfit code keeps.
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE"]
 dependencies = [
+    "hea>=0.1.9",
     "matplotlib>=3.9.4",
     "numpy>=2.0.2",
     "pytest>=8.3.5",
@@ -19,16 +24,27 @@ readme = {file = "README.md", content-type = "text/markdown"}
 
 [project.optional-dependencies]
 dev = [
-    "ruff",
+    # exact, because ruff's formatter is pre-1.0 and its output moves between
+    # releases -- an unpinned ruff reformats the tree on whoever upgrades first
+    "ruff==0.15.7",
     "pytest",
-    "twine", 
+    "twine",
     "maturin",
 ]
-scikit-sparse = [
-    "scikit-sparse>=0.5.0",
-]
 
-[tool.setuptools]
-packages = {find = {}}
-include-package-data = true
+[tool.ruff]
+# Spelled out rather than left to ruff's defaults, so the formatting on disk
+# stays reproducible when those defaults change.
+line-length = 88
+indent-width = 4
+target-version = "py310"
 
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+skip-magic-trailing-comma = false
+
+[tool.ruff.lint]
+# ruff's default rule set, written out. Widening it is a separate decision.
+select = ["E4", "E7", "E9", "F"]

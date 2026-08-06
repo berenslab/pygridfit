@@ -1,4 +1,5 @@
 """pygridfit/regularizers.py"""
+
 from typing import Any, Dict, Union
 
 import numpy as np
@@ -6,9 +7,7 @@ from scipy.sparse import csr_matrix, vstack
 
 
 def build_regularizer_matrix(
-    data: Dict[str, Any],
-    reg_type: str,
-    smoothness: Union[float, np.ndarray]
+    data: Dict[str, Any], reg_type: str, smoothness: Union[float, np.ndarray]
 ) -> csr_matrix:
     """
     Constructs the specified regularizer matrix for gridfit.
@@ -36,11 +35,13 @@ def build_regularizer_matrix(
         return _build_springs_reg(data, smoothness)
         # raise NotImplementedError("Springs regularizer is not implemented yet.")
     else:
-        raise ValueError(f"Only 'gradient' regularizer is implemented now. Got {reg_type}")
+        raise ValueError(
+            f"Only 'gradient' regularizer is implemented now. Got {reg_type}"
+        )
+
 
 def _build_gradient_reg(
-    data: Dict[str, Any],
-    smoothness: Union[float, np.ndarray]
+    data: Dict[str, Any], smoothness: Union[float, np.ndarray]
 ) -> csr_matrix:
     """
     Builds the gradient-based regularizer (two PDE-like stencils),
@@ -86,9 +87,9 @@ def _build_gradient_reg(
     #   ind = j(:) + ny*(i(:)-1);
     #   dy1 = dy(j(:)-1)/yscale; etc.
     # ---------------------------
-    i_vals = np.arange(1, nx+1)          # 1..nx
-    j_vals = np.arange(2, ny)            # 2..(ny-1)
-    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing='xy')
+    i_vals = np.arange(1, nx + 1)  # 1..nx
+    j_vals = np.arange(2, ny)  # 2..(ny-1)
+    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing="xy")
     # j_grid.shape = (ny-2, nx)
     # i_grid.shape = (ny-2, nx)
 
@@ -96,36 +97,30 @@ def _build_gradient_reg(
     i_flat = i_grid.ravel()
     j_flat = j_grid.ravel()
 
-    # 1-based "ind" in MATLAB. 
+    # 1-based "ind" in MATLAB.
     # Remember: j ranges [2..ny-1], i in [1..nx].
     # Then "ind = j(:) + ny*(i(:)-1)" in MATLAB
-    ind_y = j_flat + ny*(i_flat - 1)  # still 1-based
+    ind_y = j_flat + ny * (i_flat - 1)  # still 1-based
 
     # dy1 = dy(j-1)/yscale; dy2 = dy(j)/yscale
-    dy1 = dy[j_flat - 2]/yscale  # j=2 => j-2=0 => dy[0]
-    dy2 = dy[j_flat - 1]/yscale  # j=2 => j-1=1 => dy[1]
+    dy1 = dy[j_flat - 2] / yscale  # j=2 => j-2=0 => dy[0]
+    dy2 = dy[j_flat - 1] / yscale  # j=2 => j-1=1 => dy[1]
 
     # The three coefficients for each row
     # corresponds to columns: (ind-1), (ind), (ind+1) in MATLAB
     # scaled by "xyRelative[1]" for the y dimension
-    cvals_y = xyRelative[1] * np.column_stack([
-        -2.0/(dy1*(dy1+dy2)), 
-         2.0/(dy1*dy2),
-        -2.0/(dy2*(dy1+dy2))
-    ])
+    cvals_y = xyRelative[1] * np.column_stack(
+        [-2.0 / (dy1 * (dy1 + dy2)), 2.0 / (dy1 * dy2), -2.0 / (dy2 * (dy1 + dy2))]
+    )
 
     # build row, col, data for the "y-grad" part
     row_y = np.repeat(ind_y, 3)  # each "ind" spawns 3 entries
     # col offsets are [ind-1, ind, ind+1] => still 1-based
     # but Python arrays are 0-based => subtract 1
-    col_y = np.column_stack([
-        ind_y - 1,
-        ind_y,
-        ind_y + 1
-    ]).ravel() - 1  # 0-based
+    col_y = np.column_stack([ind_y - 1, ind_y, ind_y + 1]).ravel() - 1  # 0-based
     data_y = cvals_y.ravel()
 
-    y_grad_csr = csr_matrix((data_y, (row_y-1, col_y)), shape=(ngrid, ngrid))
+    y_grad_csr = csr_matrix((data_y, (row_y - 1, col_y)), shape=(ngrid, ngrid))
     # NB: row_y-1 as well, so row indices are 0-based.
 
     # ---------------------------
@@ -136,9 +131,9 @@ def _build_gradient_reg(
     #   ind = j(:) + ny*(i(:)-1);
     #   dx1 = dx(i(:)-1)/xscale; etc.
     # ---------------------------
-    i_vals = np.arange(2, nx)            # 2..(nx-1)
-    j_vals = np.arange(1, ny+1)          # 1..ny
-    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing='xy')
+    i_vals = np.arange(2, nx)  # 2..(nx-1)
+    j_vals = np.arange(1, ny + 1)  # 1..ny
+    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing="xy")
     # j_grid.shape = (ny, nx-2)
     # i_grid.shape = (ny, nx-2)
 
@@ -146,26 +141,20 @@ def _build_gradient_reg(
     j_flat = j_grid.ravel()
 
     # same formula "ind = j + ny*(i-1)"
-    ind_x = j_flat + ny*(i_flat - 1)  # 1-based
+    ind_x = j_flat + ny * (i_flat - 1)  # 1-based
 
-    dx1 = dx[i_flat - 2]/xscale  # i=2 => i-2=0 => dx[0]
-    dx2 = dx[i_flat - 1]/xscale  # i=2 => i-1=1 => dx[1]
+    dx1 = dx[i_flat - 2] / xscale  # i=2 => i-2=0 => dx[0]
+    dx2 = dx[i_flat - 1] / xscale  # i=2 => i-1=1 => dx[1]
 
-    cvals_x = xyRelative[0] * np.column_stack([
-        -2.0/(dx1*(dx1+dx2)),
-         2.0/(dx1*dx2),
-        -2.0/(dx2*(dx1+dx2))
-    ])
+    cvals_x = xyRelative[0] * np.column_stack(
+        [-2.0 / (dx1 * (dx1 + dx2)), 2.0 / (dx1 * dx2), -2.0 / (dx2 * (dx1 + dx2))]
+    )
 
     row_x = np.repeat(ind_x, 3)
-    col_x = np.column_stack([
-        ind_x - ny,
-        ind_x,
-        ind_x + ny
-    ]).ravel() - 1
+    col_x = np.column_stack([ind_x - ny, ind_x, ind_x + ny]).ravel() - 1
     data_x = cvals_x.ravel()
 
-    x_grad_csr = csr_matrix((data_x, (row_x-1, col_x)), shape=(ngrid, ngrid))
+    x_grad_csr = csr_matrix((data_x, (row_x - 1, col_x)), shape=(ngrid, ngrid))
 
     # ---------------------------
     # 3) Stack them
@@ -175,15 +164,14 @@ def _build_gradient_reg(
     # optionally remove all‐zero rows
     # this differs from MATLAB version, but is more efficient
     row_sums = abs(Areg).sum(axis=1).A.ravel()
-    keep = (row_sums != 0)
+    keep = row_sums != 0
     Areg = Areg[keep]
 
     return Areg
 
 
 def _build_diffusion_reg(
-    data: Dict[str, Any],
-    smoothness: Union[float, np.ndarray]
+    data: Dict[str, Any], smoothness: Union[float, np.ndarray]
 ) -> csr_matrix:
     """
     Thermal diffusion or Laplacian regularizer, replicating
@@ -214,10 +202,10 @@ def _build_diffusion_reg(
 
     # Handle anisotropy
     if np.isscalar(smoothness):
-        xyRelativeStiffness = np.array([1., 1.])
+        xyRelativeStiffness = np.array([1.0, 1.0])
     else:
         arr = np.asarray(smoothness, dtype=float)
-        # We do the same "sqrt(prod(...))" logic if we want 
+        # We do the same "sqrt(prod(...))" logic if we want
         # to replicate how MATLAB uses "smoothparam"
         # But for the ratio we only need arr / sqrt(prod(arr)).
         # Typically the user does that in the calling code anyway.
@@ -226,24 +214,22 @@ def _build_diffusion_reg(
     # ------------------------------------------------
     # y-direction Laplacian part
     # [i,j] = meshgrid(1:nx, 2:(ny-1));
-    i_vals = np.arange(1, nx+1)     # 1..nx
-    j_vals = np.arange(2, ny)       # 2..(ny-1)
-    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing='xy')
+    i_vals = np.arange(1, nx + 1)  # 1..nx
+    j_vals = np.arange(2, ny)  # 2..(ny-1)
+    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing="xy")
     i_flat = i_grid.ravel()
     j_flat = j_grid.ravel()
 
     # 1-based index
-    ind_y = j_flat + ny*(i_flat - 1)
+    ind_y = j_flat + ny * (i_flat - 1)
 
     # dy1, dy2
     dy1 = dy[j_flat - 2] / yscale
     dy2 = dy[j_flat - 1] / yscale
 
-    cvals_y = xyRelativeStiffness[1] * np.column_stack([
-        -2.0/(dy1*(dy1+dy2)),
-         2.0/(dy1*dy2),
-        -2.0/(dy2*(dy1+dy2))
-    ])
+    cvals_y = xyRelativeStiffness[1] * np.column_stack(
+        [-2.0 / (dy1 * (dy1 + dy2)), 2.0 / (dy1 * dy2), -2.0 / (dy2 * (dy1 + dy2))]
+    )
 
     row_y = np.repeat(ind_y, 3)
     col_y = np.column_stack([ind_y - 1, ind_y, ind_y + 1]).ravel() - 1
@@ -254,22 +240,20 @@ def _build_diffusion_reg(
     # ------------------------------------------------
     # x-direction Laplacian part
     # [i,j] = meshgrid(2:(nx-1), 1:ny);
-    i_vals = np.arange(2, nx)      # 2..(nx-1)
-    j_vals = np.arange(1, ny+1)    # 1..ny
-    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing='xy')
+    i_vals = np.arange(2, nx)  # 2..(nx-1)
+    j_vals = np.arange(1, ny + 1)  # 1..ny
+    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing="xy")
     i_flat = i_grid.ravel()
     j_flat = j_grid.ravel()
 
-    ind_x = j_flat + ny*(i_flat - 1)
+    ind_x = j_flat + ny * (i_flat - 1)
 
-    dx1 = dx[i_flat - 2]/xscale
-    dx2 = dx[i_flat - 1]/xscale
+    dx1 = dx[i_flat - 2] / xscale
+    dx2 = dx[i_flat - 1] / xscale
 
-    cvals_x = xyRelativeStiffness[0] * np.column_stack([
-        -2.0/(dx1*(dx1+dx2)),
-         2.0/(dx1*dx2),
-        -2.0/(dx2*(dx1+dx2))
-    ])
+    cvals_x = xyRelativeStiffness[0] * np.column_stack(
+        [-2.0 / (dx1 * (dx1 + dx2)), 2.0 / (dx1 * dx2), -2.0 / (dx2 * (dx1 + dx2))]
+    )
 
     row_x = np.repeat(ind_x, 3)
     col_x = np.column_stack([ind_x - ny, ind_x, ind_x + ny]).ravel() - 1
@@ -287,10 +271,8 @@ def _build_diffusion_reg(
     return Areg
 
 
-
 def _build_springs_reg(
-    data: Dict[str, Any],
-    smoothness: Union[float, np.ndarray]
+    data: Dict[str, Any], smoothness: Union[float, np.ndarray]
 ) -> csr_matrix:
     """
     Spring-based regularizer: zero-rest-length springs along
@@ -320,7 +302,7 @@ def _build_springs_reg(
     yscale = data["yscale"]
 
     if np.isscalar(smoothness):
-        xyRelativeStiffness = np.array([1., 1.])
+        xyRelativeStiffness = np.array([1.0, 1.0])
     else:
         arr = np.asarray(smoothness, dtype=float)
         xyRelativeStiffness = arr / np.sqrt(np.prod(arr))
@@ -328,11 +310,11 @@ def _build_springs_reg(
     springs = []
 
     # -----------------------------------------
-    # 1. Vertical springs 
+    # 1. Vertical springs
     # [i,j] = meshgrid(1:nx,1:(ny-1));
-    i_vals = np.arange(1, nx+1)     
+    i_vals = np.arange(1, nx + 1)
     j_vals = np.arange(1, ny)
-    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing='xy')
+    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing="xy")
     i_flat = i_grid.ravel()
     j_flat = j_grid.ravel()
 
@@ -340,7 +322,11 @@ def _build_springs_reg(
 
     m = nx * (ny - 1)
     stiffness = 1.0 / (dy / yscale)
-    vals = xyRelativeStiffness[1] * stiffness[j_flat - 1].ravel()[:, None] * np.array([-1, 1])
+    vals = (
+        xyRelativeStiffness[1]
+        * stiffness[j_flat - 1].ravel()[:, None]
+        * np.array([-1, 1])
+    )
     row = np.repeat(np.arange(m), 2)
     col = np.column_stack([ind.ravel(), ind.ravel() + 1]).ravel() - 1
     data_vals = vals.ravel()
@@ -348,19 +334,23 @@ def _build_springs_reg(
     springs.append(Areg1)
 
     # -----------------------------------------
-    # 2. Horizontal springs 
+    # 2. Horizontal springs
     # [i,j] = meshgrid(1:(nx-1),1:ny);
     i_vals = np.arange(1, nx)
-    j_vals = np.arange(1, ny+1)      
-    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing='xy')  
+    j_vals = np.arange(1, ny + 1)
+    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing="xy")
     i_flat = i_grid.ravel()
     j_flat = j_grid.ravel()
-    
+
     ind = j_flat + ny * (i_flat - 1)
 
     m = (nx - 1) * ny
     stiffness = 1.0 / (dx / xscale)
-    vals = xyRelativeStiffness[0] * stiffness[i_flat - 1].ravel()[:, None] * np.array([-1, 1])
+    vals = (
+        xyRelativeStiffness[0]
+        * stiffness[i_flat - 1].ravel()[:, None]
+        * np.array([-1, 1])
+    )
     row = np.repeat(np.arange(m), 2)
     col = np.column_stack([ind.ravel(), ind.ravel() + ny]).ravel() - 1
     data_vals = vals.ravel()
@@ -368,14 +358,14 @@ def _build_springs_reg(
     springs.append(Areg2)
 
     # -----------------------------------------
-    # 3. Diagonal springs 
+    # 3. Diagonal springs
     # [i,j] = meshgrid(1:(nx-1),1:(ny-1));
     i_vals = np.arange(1, nx)
-    j_vals = np.arange(1, ny)     
-    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing='xy')  
+    j_vals = np.arange(1, ny)
+    j_grid, i_grid = np.meshgrid(j_vals, i_vals, indexing="xy")
     i_flat = i_grid.ravel()
     j_flat = j_grid.ravel()
-    
+
     ind = j_flat + ny * (i_flat - 1)
 
     m = (nx - 1) * (ny - 1)

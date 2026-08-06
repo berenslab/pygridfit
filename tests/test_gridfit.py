@@ -29,30 +29,45 @@ def test_gridfit_vs_octave(interp, regularizer):
     ref = _synth["results"][key][0, 0]
 
     gf = GridFit(
-        _synth_x, _synth_y, _synth_z,
-        xnodes=_synth_xnodes, ynodes=_synth_ynodes,
-        smoothness=1, interp=interp, regularizer=regularizer,
-        solver="normal", extend="never",
+        _synth_x,
+        _synth_y,
+        _synth_z,
+        xnodes=_synth_xnodes,
+        ynodes=_synth_ynodes,
+        smoothness=1,
+        interp=interp,
+        regularizer=regularizer,
+        solver="normal",
+        extend="never",
     ).fit()
 
     np.testing.assert_allclose(gf.zgrid, ref, atol=1e-10)
 
 
-@pytest.mark.parametrize("interp,regularizer", [
-    ("triangle", "gradient"),
-    ("bilinear", "diffusion"),
-    ("nearest", "springs"),
-])
+@pytest.mark.parametrize(
+    "interp,regularizer",
+    [
+        ("triangle", "gradient"),
+        ("bilinear", "diffusion"),
+        ("nearest", "springs"),
+    ],
+)
 def test_gridfit_anisotropic_vs_octave(interp, regularizer):
     """Anisotropic smoothness [1, 2] must match Octave reference."""
     key = f"aniso_{interp}_{regularizer}_normal"
     ref = _synth["results"][key][0, 0]
 
     gf = GridFit(
-        _synth_x, _synth_y, _synth_z,
-        xnodes=_synth_xnodes, ynodes=_synth_ynodes,
-        smoothness=[1, 2], interp=interp, regularizer=regularizer,
-        solver="normal", extend="never",
+        _synth_x,
+        _synth_y,
+        _synth_z,
+        xnodes=_synth_xnodes,
+        ynodes=_synth_ynodes,
+        smoothness=[1, 2],
+        interp=interp,
+        regularizer=regularizer,
+        solver="normal",
+        extend="never",
     ).fit()
 
     np.testing.assert_allclose(gf.zgrid, ref, atol=1e-10)
@@ -63,8 +78,11 @@ def test_gridfit_anisotropic_vs_octave(interp, regularizer):
 def test_gridfit_lsqr_vs_normal(interp, regularizer):
     """lsqr solver must agree with normal solver (both solve the same system)."""
     kwargs = dict(
-        xnodes=_synth_xnodes, ynodes=_synth_ynodes,
-        smoothness=1, interp=interp, regularizer=regularizer,
+        xnodes=_synth_xnodes,
+        ynodes=_synth_ynodes,
+        smoothness=1,
+        interp=interp,
+        regularizer=regularizer,
         extend="never",
     )
     gn = GridFit(_synth_x, _synth_y, _synth_z, solver="normal", **kwargs).fit()
@@ -82,9 +100,14 @@ def test_gridfit_bluff():
     gy = np.arange(0, 404, 4)
 
     gf = GridFit(
-        x, y, z,
-        xnodes=gx, ynodes=gy,
-        smoothness=1, interp="triangle", regularizer="gradient",
+        x,
+        y,
+        z,
+        xnodes=gx,
+        ynodes=gy,
+        smoothness=1,
+        interp="triangle",
+        regularizer="gradient",
         solver="normal",
     ).fit()
 
@@ -133,32 +156,40 @@ def test_tiled_gridfit_supports_zero_overlap():
     y = np.repeat(y_base, reps)
     z = np.repeat(z_base, reps)
 
-    baseline = GridFit(
-        x,
-        y,
-        z,
-        xnodes=xnodes,
-        ynodes=ynodes,
-        smoothness=0.5,
-        extend="never",
-        interp="triangle",
-        regularizer="gradient",
-        solver="normal",
-    ).fit().zgrid
+    baseline = (
+        GridFit(
+            x,
+            y,
+            z,
+            xnodes=xnodes,
+            ynodes=ynodes,
+            smoothness=0.5,
+            extend="never",
+            interp="triangle",
+            regularizer="gradient",
+            solver="normal",
+        )
+        .fit()
+        .zgrid
+    )
 
-    tiled = TiledGridFit(
-        x,
-        y,
-        z,
-        xnodes=xnodes,
-        ynodes=ynodes,
-        smoothness=0.5,
-        tilesize=3,
-        overlap=0.0,
-        extend="never",
-        interp="triangle",
-        regularizer="gradient",
-        solver="normal",
-    ).fit().zgrid
+    tiled = (
+        TiledGridFit(
+            x,
+            y,
+            z,
+            xnodes=xnodes,
+            ynodes=ynodes,
+            smoothness=0.5,
+            tilesize=3,
+            overlap=0.0,
+            extend="never",
+            interp="triangle",
+            regularizer="gradient",
+            solver="normal",
+        )
+        .fit()
+        .zgrid
+    )
 
     assert np.allclose(tiled, baseline)
