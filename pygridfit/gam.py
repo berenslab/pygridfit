@@ -21,15 +21,58 @@ is kept as a reference path. On an additive Gaussian fit the two agree to the
 digit, and ``bam`` is never slower.
 """
 import warnings
+from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
 from . import utils
 
-__all__ = ["GamFit"]
+__all__ = ["GamFit", "GridSurface"]
 
 _METHOD_DEFAULT = {"bam": "fREML", "gam": "REML"}
+
+
+def _confint(zgrid, se_grid, level):
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"level must be in (0, 1), got {level}")
+    from scipy.stats import norm
+    crit = float(norm.ppf(0.5 + level / 2.0))
+    return zgrid - crit * se_grid, zgrid + crit * se_grid
+
+
+def _as_nodes(nodes, reference, name):
+    """Nodes to evaluate on: an array, or a count spanning `reference`'s range."""
+    if np.isscalar(nodes):
+        count = int(nodes)
+        if count < 2:
+            raise ValueError(f"{name} must be at least 2, got {count}")
+        return np.linspace(reference[0], reference[-1], count)
+    arr = np.asarray(nodes, dtype=float).ravel()
+    if arr.size < 2:
+        raise ValueError(f"{name} needs at least 2 nodes, got {arr.size}")
+    if not np.all(np.diff(arr) > 0):
+        raise ValueError(f"{name} must be strictly increasing")
+    return arr
+
+
+@dataclass(frozen=True)
+class GridSurface:
+    """A fitted surface read out on one grid.
+
+    Returned by :meth:`GamFit.predict`. Carries the same four arrays
+    :class:`GamFit` exposes after :meth:`~GamFit.fit`, so the two are
+    interchangeable at a plotting call.
+    """
+
+    zgrid: np.ndarray
+    se_grid: np.ndarray
+    xgrid: np.ndarray
+    ygrid: np.ndarray
+
+    def confint(self, level: float = 0.95) -> Tuple[np.ndarray, np.ndarray]:
+        """Pointwise confidence band, as :meth:`GamFit.confint`."""
+        return _confint(self.zgrid, self.se_grid, level)
 
 
 class GamFit:
@@ -218,15 +261,11 @@ class GamFit:
             from hea.models.gam import gam
             self.model = gam(formula, df, method=self.method, gamma=self.gamma)
 
-        xgrid, ygrid = np.meshgrid(data["xnodes"], data["ynodes"], indexing="xy")
-        newdata = pl.DataFrame({"x": xgrid.ravel(), "y": ygrid.ravel()})
-        # se_fit widens the returned frame to (fit, se.fit)
-        pred = np.asarray(self.model.predict(newdata, se_fit=True))
-
-        self.zgrid = pred[:, 0].reshape(xgrid.shape)
-        self.se_grid = pred[:, 1].reshape(xgrid.shape)
-        self.xgrid = xgrid
-        self.ygrid = ygrid
+        surface = self._evaluate(data["xnodes"], data["ynodes"])
+        self.zgrid = surface.zgrid
+        self.se_grid = surface.se_grid
+        self.xgrid = surface.xgrid
+        self.ygrid = surface.ygrid
         self.edf = float(self.model.edf_total)
         self.lam = np.asarray(self.model.full_sp, dtype=float).ravel()
         # The columns the smooth actually got, which is not `k`: a tensor
@@ -262,11 +301,61 @@ class GamFit:
         """
         if self.zgrid is None or self.se_grid is None:
             raise RuntimeError("call fit() before confint()")
-        if not 0.0 < level < 1.0:
-            raise ValueError(f"level must be in (0, 1), got {level}")
-        from scipy.stats import norm
-        crit = float(norm.ppf(0.5 + level / 2.0))
-        return self.zgrid - crit * self.se_grid, self.zgrid + crit * self.se_grid
+        return _confint(self.zgrid, self.se_grid, level)
+
+    def _evaluate(self, xnodes: np.ndarray, ynodes: np.ndarray) -> "GridSurface":
+        """Read the fitted smooth out on one grid. No refit."""
+        import polars as pl
+        xgrid, ygrid = np.meshgrid(xnodes, ynodes, indexing="xy")
+        newdata = pl.DataFrame({"x": xgrid.ravel(), "y": ygrid.ravel()})
+        # se_fit widens the returned frame to (fit, se.fit)
+        pred = np.asarray(self.model.predict(newdata, se_fit=True))
+        return GridSurface(
+            zgrid=pred[:, 0].reshape(xgrid.shape),
+            se_grid=pred[:, 1].reshape(xgrid.shape),
+            xgrid=xgrid,
+            ygrid=ygrid,
+        )
+
+    def predict(
+        self,
+        xnodes: np.ndarray | int,
+        ynodes: np.ndarray | int,
+    ) -> "GridSurface":
+        """Read the same fit out on a different grid, without refitting.
+
+        The model is `k` basis functions, not the grid, so the output
+        resolution is only an evaluation -- `edf` and the selected smoothing
+        parameter do not depend on it. That is what separates this from
+        :class:`~pygridfit.gridfit.GridFit`, where the grid *is* the model and a
+        new resolution means a new fit at a new best `smoothness`.
+
+        Parameters
+        ----------
+        xnodes, ynodes : np.ndarray or int
+            The grid to evaluate on. If array-like, strictly increasing nodes;
+            if int, that many nodes spanning the range the model was fitted
+            over. Neither has to match the grid passed to the constructor, and
+            they need not be evenly spaced.
+
+        Returns
+        -------
+        GridSurface
+            `zgrid`, `se_grid`, `xgrid`, `ygrid`, and a `confint` method.
+
+        Raises
+        ------
+        RuntimeError
+            If called before :meth:`fit`.
+        ValueError
+            If the nodes are not 1-D and strictly increasing.
+        """
+        if self.model is None:
+            raise RuntimeError("call fit() before predict()")
+        return self._evaluate(
+            _as_nodes(xnodes, self.data["xnodes"], "xnodes"),
+            _as_nodes(ynodes, self.data["ynodes"], "ynodes"),
+        )
 
     def summary(self) -> Dict[str, Any]:
         """Basis size, selected smoothing parameter, edf and fit diagnostics.

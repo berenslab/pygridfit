@@ -1,6 +1,6 @@
 # pygridfit
 
-Python port of the MATLAB [gridfit](https://www.mathworks.com/matlabcentral/fileexchange/8998-surface-fitting-using-gridfit) function (D'Errico, 2006). 
+A Python port (`GridFit`) of the MATLAB [gridfit](https://www.mathworks.com/matlabcentral/fileexchange/8998-surface-fitting-using-gridfit) function (D'Errico, 2006).  
 
 
 ## Installation
@@ -52,8 +52,18 @@ gm.summary()             # edf, selected lambda, saturation check
 ```
 
 Because the model is `k` basis functions rather than the grid itself, the output
-resolution can be changed without refitting. Raise `k` if `summary()` reports
-`basis_saturated`.
+resolution is only an evaluation. `predict` reads the same fit out on any grid,
+without refitting:
+
+```python
+surface = gm.predict(400, 400)      # or explicit node arrays
+surface.zgrid, surface.se_grid
+surface.confint(0.95)
+```
+
+`edf` and the selected smoothing parameter belong to the model, so they do not
+move with the grid, and the result is identical to refitting at that resolution.
+Raise `k` if `summary()` reports `basis_saturated`.
 
 `bs="te"` builds a tensor product instead, giving each direction its own
 smoothing parameter — the analogue of a two-element `smoothness`. There `k` is

@@ -233,3 +233,74 @@ def test_output_grid_can_be_refined_without_changing_the_model():
     np.testing.assert_allclose(coarse.edf, fine.edf, rtol=1e-8)
     # the coarse grid's nodes are a subset of the fine one's (0,100 in both)
     np.testing.assert_allclose(coarse.zgrid[0, 0], fine.zgrid[0, 0], rtol=1e-6)
+
+
+@pytest.mark.parametrize("res", [11, 37, 90])
+def test_predict_equals_refitting_at_that_resolution(res):
+    """The whole claim: one fit reads out at any grid. Must be exact, not close."""
+    x, y, z = _sample(n=2000, seed=10)
+    fitted = GamFit(x, y, z, *_nodes(res=25), k=60, extend="always").fit()
+
+    nodes = np.linspace(0, 100, res)
+    got = fitted.predict(nodes, nodes)
+    refit = GamFit(x, y, z, nodes, nodes, k=60, extend="always").fit()
+
+    np.testing.assert_array_equal(got.zgrid, refit.zgrid)
+    np.testing.assert_array_equal(got.se_grid, refit.se_grid)
+    np.testing.assert_array_equal(got.xgrid, refit.xgrid)
+    np.testing.assert_array_equal(got.ygrid, refit.ygrid)
+
+
+def test_predict_does_not_disturb_the_fit():
+    x, y, z = _sample(n=1500, seed=11)
+    gm = GamFit(x, y, z, *_nodes(res=25), k=60, extend="always").fit()
+    before = (gm.zgrid.copy(), gm.edf, gm.smooth_edf, gm.lam.copy())
+
+    gm.predict(60, 60)
+
+    np.testing.assert_array_equal(gm.zgrid, before[0])
+    assert (gm.edf, gm.smooth_edf) == (before[1], before[2])
+    np.testing.assert_array_equal(gm.lam, before[3])
+
+
+def test_predict_accepts_a_node_count_and_uneven_nodes():
+    x, y, z = _sample(n=1200, seed=12)
+    xn, yn = _nodes(res=25)
+    gm = GamFit(x, y, z, xn, yn, k=60, extend="always").fit()
+
+    counted = gm.predict(31, 17)
+    assert counted.zgrid.shape == (17, 31)
+    assert counted.xgrid[0, 0] == xn[0] and counted.xgrid[0, -1] == xn[-1]
+
+    uneven = gm.predict(np.array([0.0, 3.0, 40.0, 100.0]), np.linspace(0, 100, 6))
+    assert uneven.zgrid.shape == (6, 4)
+
+
+def test_predicted_surface_carries_its_own_confint():
+    x, y, z = _sample(n=1500, seed=13)
+    gm = GamFit(x, y, z, *_nodes(res=25), k=60, extend="always").fit()
+    surf = gm.predict(40, 40)
+
+    lo, hi = surf.confint(0.95)
+    assert lo.shape == hi.shape == surf.zgrid.shape
+    assert np.all(lo <= surf.zgrid) and np.all(surf.zgrid <= hi)
+    lo68, hi68 = surf.confint(0.68)
+    assert np.all(hi - lo > hi68 - lo68)
+    with pytest.raises(ValueError, match="level"):
+        surf.confint(0.0)
+
+
+def test_predict_rejects_bad_nodes_and_an_unfitted_model():
+    x, y, z = _sample(n=400)
+    xn, yn = _nodes(res=15)
+    gm = GamFit(x, y, z, xn, yn, k=25)
+    with pytest.raises(RuntimeError, match="fit"):
+        gm.predict(20, 20)
+
+    gm.fit()
+    with pytest.raises(ValueError, match="strictly increasing"):
+        gm.predict([0.0, 50.0, 25.0], yn)
+    with pytest.raises(ValueError, match="at least 2"):
+        gm.predict(1, 20)
+    with pytest.raises(ValueError, match="at least 2 nodes"):
+        gm.predict([5.0], yn)
