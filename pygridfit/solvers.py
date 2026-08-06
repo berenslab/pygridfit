@@ -3,14 +3,8 @@ from typing import Any, Dict, Tuple
 
 import numpy as np
 import scipy.sparse
-from scipy.sparse.linalg import lsqr, spsolve
-
-try:
-    from sksparse.cholmod import cho_solve
-    HAS_CHOLMOD = True
-except ImportError:
-    HAS_CHOLMOD = False
-    print("[Info] scikit-sparse not found. Falling back to scipy.sparse.linalg.spsolve.")
+from hea.sparse import cho_solve
+from scipy.sparse.linalg import lsqr
 
 
 def solve_system(
@@ -86,13 +80,12 @@ def solve_system(
     rhs_combined = np.concatenate([zvals, np.zeros(nreg)])
 
     if solver.lower() == "normal":
-        # solve normal equations: (A^T A) x = A^T b
+        # solve normal equations: (A^T A) x = A^T b.
+        # A^T A is symmetric positive definite, so a sparse Cholesky applies and
+        # is several times faster than a general LU (scipy's spsolve).
         lhs = A_combined.T @ A_combined
         rhs = A_combined.T @ rhs_combined
-        if HAS_CHOLMOD:
-            zgrid_flat = cho_solve(lhs, rhs)
-        else:
-            zgrid_flat = spsolve(lhs, rhs)
+        zgrid_flat = cho_solve(lhs, rhs)
 
     elif solver == 'lsqr':
         # Directly solve A_combined x = rhs_combined with lsqr
