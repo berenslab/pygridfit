@@ -1,0 +1,251 @@
+"""pygridfit/gam.py
+
+A GAM engine for scattered-data gridding, as an alternative to :class:`GridFit`.
+
+Where :class:`~pygridfit.gridfit.GridFit` makes the output grid *be* the model
+-- one unknown per node, penalized by finite differences, at a smoothness the
+caller fixes -- this fits a penalized regression spline in ``k`` basis functions
+with the smoothing parameter chosen by REML, and then evaluates it on the grid.
+Three consequences follow:
+
+* the smoothing parameter is learned, not supplied;
+* the model does not change when the output resolution does, so the grid can be
+  refined without refitting;
+* the fit carries a covariance matrix, so every node gets a standard error.
+
+The fit is delegated to ``hea``, a port of mgcv. Two fitters are available and
+they define the same model, differing only in algorithm: ``bam`` (the default)
+builds the QR factor in chunks and never materializes the full design matrix,
+which is what makes it usable on large samples; ``gam`` is the direct fitter and
+is kept as a reference path. On an additive Gaussian fit the two agree to the
+digit, and ``bam`` is never slower.
+"""
+import warnings
+from typing import Any, Dict, Optional, Tuple
+
+import numpy as np
+
+from . import utils
+
+__all__ = ["GamFit"]
+
+_METHOD_DEFAULT = {"bam": "fREML", "gam": "REML"}
+
+
+class GamFit:
+    """Scattered data gridding by a penalized regression spline, with standard errors.
+
+    Attributes
+    ----------
+    data : dict
+        Validated inputs and node arrays, as :class:`GridFit` builds them.
+    zgrid : np.ndarray
+        Fitted surface, shape (ny, nx). Available after :meth:`fit`.
+    se_grid : np.ndarray
+        Standard error of the fitted surface, same shape as `zgrid`.
+    xgrid, ygrid : np.ndarray
+        Coordinate meshes, same shape as `zgrid`.
+    edf : float
+        Effective degrees of freedom of the fitted smooth. If this comes back
+        near `k` the basis is saturated and `k` should be raised;
+        :meth:`summary` flags that case.
+    lam : np.ndarray
+        The selected smoothing parameter(s) -- one for `bs="tp"`, one per
+        direction for `bs="te"`.
+    model : hea.models.gam.gam
+        The underlying fitted model, for anything not surfaced here.
+    """
+
+    def __init__(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        z: np.ndarray,
+        xnodes: np.ndarray | int,
+        ynodes: np.ndarray | int,
+        k: int = 200,
+        bs: str = "tp",
+        engine: str = "bam",
+        method: str | None = None,
+        discrete: bool = True,
+        extend: str = "warning",
+        gamma: float = 1.0,
+    ) -> None:
+        """
+        Parameters
+        ----------
+        x, y, z : np.ndarray
+            Scattered data coordinates and values. Must be 1D and the same
+            length. NaNs are removed.
+        xnodes, ynodes : np.ndarray or int
+            Output grid. If array-like, strictly increasing nodes; if int, that
+            many nodes spanning min -> max of x or y.
+        k : int, default=200
+            Basis dimension of the smooth. This is the model's complexity, and
+            is unrelated to the output grid size. Under `bs="te"` it is the
+            dimension per margin, so the basis has k**2 columns -- pass a much
+            smaller number there.
+        bs : {"tp", "te"}, default="tp"
+            Basis. "tp" is a thin-plate regression spline, isotropic in x and y.
+            "te" builds a tensor product, giving each direction its own
+            smoothing parameter -- the analogue of :class:`GridFit`'s
+            two-element `smoothness`, and the better choice when the surface is
+            genuinely rougher along one axis.
+        engine : {"bam", "gam"}, default="bam"
+            Which fitter to use. Same model either way; "bam" is chunked and
+            scales to large samples, "gam" is the direct reference path.
+        method : str, optional
+            Smoothing parameter selection criterion. Defaults to "fREML" for
+            `engine="bam"` and "REML" for `engine="gam"`.
+        discrete : bool, default=True
+            `engine="bam"` only. Round and deduplicate covariates so the fit
+            works on a compressed representation. This is what makes large
+            samples cheap; it leaves small fits unchanged. If the compressed
+            fit fails to converge -- which happens on strongly anisotropic
+            `bs="te"` fits -- it is silently redone uncompressed, and
+            :meth:`summary` reports that under `discrete_fallback`.
+        extend : {"never", "warning", "always"}, default="warning"
+            Behavior for data lying outside the node ranges.
+        gamma : float, default=1.0
+            Multiplier on the effective degrees of freedom in the selection
+            criterion. Values above 1 give smoother fits.
+
+        Raises
+        ------
+        ValueError
+            If the inputs are invalid, or `bs`/`engine` is not recognized.
+        """
+        if bs not in ("tp", "te"):
+            raise ValueError(f"bs must be 'tp' or 'te', got {bs!r}")
+        if engine not in ("bam", "gam"):
+            raise ValueError(f"engine must be 'bam' or 'gam', got {engine!r}")
+
+        # Reuse gridfit's own input handling: NaN removal, node generation,
+        # boundary extension. The interp/regularizer/solver arguments play no
+        # part in a GAM fit and are only here to satisfy the validator.
+        self.params, self.data = utils.validate_inputs(
+            x=x, y=y, z=z, xnodes=xnodes, ynodes=ynodes,
+            smoothness=1.0, maxiter=None, extend=extend, autoscale="on",
+            xscale=1.0, yscale=1.0, interp="triangle", regularizer="gradient",
+            solver="normal",
+        )
+        self.k = int(k)
+        self.bs = bs
+        self.engine = engine
+        self.method = method if method is not None else _METHOD_DEFAULT[engine]
+        self.discrete = bool(discrete)
+        self.gamma = float(gamma)
+
+        self.zgrid: Optional[np.ndarray] = None
+        self.se_grid: Optional[np.ndarray] = None
+        self.xgrid: Optional[np.ndarray] = None
+        self.ygrid: Optional[np.ndarray] = None
+        self.model: Any = None
+        self.edf: Optional[float] = None
+        self.lam: Optional[np.ndarray] = None
+        self.discrete_fallback = False
+
+    def fit(self) -> "GamFit":
+        """Fit the smooth and evaluate it, with standard errors, on the grid.
+
+        Modifies the instance in place and returns it.
+        """
+        import polars as pl
+
+        data = self.data
+        df = pl.DataFrame({"x": data["x"], "y": data["y"], "z": data["z"]})
+        term = "s" if self.bs == "tp" else "te"
+        basis = "" if self.bs == "te" else ", bs='tp'"
+        formula = f"z ~ {term}(x, y{basis}, k={self.k})"
+
+        self.discrete_fallback = False
+        if self.engine == "bam":
+            from hea.models.bam import bam
+            if self.discrete:
+                # The discrete path can fail to converge on a strongly
+                # anisotropic tensor-product fit, and when it does it returns a
+                # badly wrong edf rather than raising. Catch that and redo the
+                # fit on the uncompressed path, which handles those cases.
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    self.model = bam(formula, df, method=self.method,
+                                     gamma=self.gamma, discrete=True)
+                if any("did not converge" in str(c.message) for c in caught):
+                    self.discrete_fallback = True
+                    self.model = bam(formula, df, method=self.method,
+                                     gamma=self.gamma, discrete=False)
+                else:
+                    for c in caught:  # anything else still deserves to surface
+                        warnings.warn_explicit(c.message, c.category,
+                                               c.filename, c.lineno)
+            else:
+                self.model = bam(formula, df, method=self.method,
+                                 gamma=self.gamma, discrete=False)
+        else:
+            from hea.models.gam import gam
+            self.model = gam(formula, df, method=self.method, gamma=self.gamma)
+
+        xgrid, ygrid = np.meshgrid(data["xnodes"], data["ynodes"], indexing="xy")
+        newdata = pl.DataFrame({"x": xgrid.ravel(), "y": ygrid.ravel()})
+        # se_fit widens the returned frame to (fit, se.fit)
+        pred = np.asarray(self.model.predict(newdata, se_fit=True))
+
+        self.zgrid = pred[:, 0].reshape(xgrid.shape)
+        self.se_grid = pred[:, 1].reshape(xgrid.shape)
+        self.xgrid = xgrid
+        self.ygrid = ygrid
+        self.edf = float(self.model.edf_total)
+        self.lam = np.asarray(self.model.full_sp, dtype=float).ravel()
+        return self
+
+    def confint(self, level: float = 0.95) -> Tuple[np.ndarray, np.ndarray]:
+        """Pointwise confidence band for the fitted surface.
+
+        These are the Bayesian intervals mgcv reports, so their nominal level is
+        an average over the surface rather than a guarantee at any single node.
+
+        Parameters
+        ----------
+        level : float, default=0.95
+            Confidence level, strictly between 0 and 1.
+
+        Returns
+        -------
+        lower, upper : np.ndarray
+            Bounds, each of shape (ny, nx).
+
+        Raises
+        ------
+        RuntimeError
+            If called before :meth:`fit`.
+        """
+        if self.zgrid is None or self.se_grid is None:
+            raise RuntimeError("call fit() before confint()")
+        if not 0.0 < level < 1.0:
+            raise ValueError(f"level must be in (0, 1), got {level}")
+        from scipy.stats import norm
+        crit = float(norm.ppf(0.5 + level / 2.0))
+        return self.zgrid - crit * self.se_grid, self.zgrid + crit * self.se_grid
+
+    def summary(self) -> Dict[str, Any]:
+        """Basis size, selected smoothing parameter, edf and fit diagnostics.
+
+        Raises
+        ------
+        RuntimeError
+            If called before :meth:`fit`.
+        """
+        if self.model is None:
+            raise RuntimeError("call fit() before summary()")
+        return {
+            "k": self.k,
+            "bs": self.bs,
+            "engine": self.engine,
+            "method": self.method,
+            "discrete_fallback": self.discrete_fallback,
+            "edf": self.edf,
+            "lambda": self.lam,
+            "n": int(self.data["x"].size),
+            "deviance_explained": float(self.model.deviance_explained),
+            "basis_saturated": self.edf is not None and self.edf > 0.95 * self.k,
+        }

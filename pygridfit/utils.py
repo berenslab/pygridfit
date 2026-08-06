@@ -78,6 +78,14 @@ def check_params(
     # ----------------------------------------------------------------
     if smoothness is None:
         smoothness = 1.0
+    elif isinstance(smoothness, str):
+        # "auto" defers the choice to autosmooth.select_smoothness at fit time.
+        if smoothness.lower() != "auto":
+            raise ValueError(
+                f"Smoothness must be positive, a 2-element vector, or 'auto'; "
+                f"got {smoothness!r}."
+            )
+        smoothness = "auto"
     elif isinstance(smoothness, (list, tuple, np.ndarray)):
         smoothness = np.array(smoothness, dtype=float).flatten()
         if smoothness.size > 2 or np.any(smoothness <= 0):

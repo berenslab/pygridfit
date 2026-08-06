@@ -1,7 +1,7 @@
 """pygridfit/gridfit.py"""
 import numpy as np
 
-from . import interpolation, regularizers, solvers, utils
+from . import autosmooth, interpolation, regularizers, solvers, utils
 
 
 class GridFit:
@@ -58,9 +58,11 @@ class GridFit:
         xnodes, ynodes : NDArray[np.float64] or int
             - If array-like: strictly increasing grid nodes.
             - If int: automatically generate that many nodes from min -> max of x or y.
-        smoothness : float or NDArray[np.float64], default=1.0
-            Smoothing parameter. Can be a positive scalar or (optionally) a 2-element
-            array for anisotropic smoothing.
+        smoothness : float, NDArray[np.float64] or "auto", default=1.0
+            Smoothing parameter. Can be a positive scalar, a 2-element array for
+            anisotropic smoothing, or "auto" to choose a scalar from the data by
+            generalized cross-validation. "auto" requires solver="normal"; the
+            value it settled on is left in `smoothness_`.
         extend : {"never", "warning", "always"}, default="warning"
             Behavior for data lying outside the provided node ranges.
         interp : {"triangle", "bilinear", "nearest"}, default="triangle"
@@ -104,6 +106,8 @@ class GridFit:
         self.zgrid: np.ndarray | None = None
         self.xgrid: np.ndarray | None = None
         self.ygrid: np.ndarray | None = None
+        self.smoothness_: float | np.ndarray | None = None
+        self.edf_: float | None = None
 
     def fit(self)->"GridFit":
         """
@@ -112,25 +116,47 @@ class GridFit:
 
         This method modifies the instance in-place. After calling .fit(), you can
         access the resulting fitted surface via `self.zgrid`, along with coordinate
-        grids `self.xgrid` and `self.ygrid`.
+        grids `self.xgrid` and `self.ygrid`. `self.smoothness_` holds the smoothness
+        actually used, which differs from the `smoothness` argument only when that
+        was "auto".
 
         Raises
         ------
         RuntimeError
             If solver fails to converge or if the system is ill-conditioned.
+        ValueError
+            If smoothness="auto" is combined with a solver other than "normal".
         """
         # 1) prepare data
         data = self.data
         params = self.params
+        smoothness = params["smoothness"]
+        auto = isinstance(smoothness, str)
 
         # 2) build interpolation matrix A from `interpolation.py`
         self.A = A = interpolation.build_interpolation_matrix(data, method=params['interp'])
 
-        # 3) build regularizer Areg from `regularizers.py`
-        self.Areg = Areg = regularizers.build_regularizer_matrix(data, reg_type=params['regularizer'], smoothness=params['smoothness'])
+        # 3) build regularizer Areg from `regularizers.py`.
+        # Under "auto" the search is over a scalar, and a scalar smoothness only
+        # ever enters Areg through an anisotropy ratio of 1 -- so building it at
+        # 1.0 here gives exactly the matrix the selected value would have built.
+        self.Areg = Areg = regularizers.build_regularizer_matrix(
+            data, reg_type=params['regularizer'],
+            smoothness=1.0 if auto else smoothness)
 
-        # 4) combine and solve ( solver.* ) 
-        self.zgrid, self.xgrid, self.ygrid = solvers.solve_system(A, Areg, data, solver=params['solver'], smoothness=params["smoothness"],  maxiter=params['maxiter'])
+        # 4) pick the smoothness from the data, if asked to
+        if auto:
+            if params['solver'].lower() != "normal":
+                raise ValueError(
+                    f"smoothness='auto' requires solver='normal', "
+                    f"got solver={params['solver']!r}."
+                )
+            smoothness, info = autosmooth.select_smoothness(A, Areg, data["z"])
+            self.edf_ = info["edf"]
+        self.smoothness_ = smoothness
+
+        # 5) combine and solve ( solver.* )
+        self.zgrid, self.xgrid, self.ygrid = solvers.solve_system(A, Areg, data, solver=params['solver'], smoothness=smoothness,  maxiter=params['maxiter'])
 
         return self
     
