@@ -46,9 +46,11 @@ class GamFit:
     xgrid, ygrid : np.ndarray
         Coordinate meshes, same shape as `zgrid`.
     edf : float
-        Effective degrees of freedom of the fitted smooth. If this comes back
-        near `basis_dim` the basis is saturated and `k` should be raised;
-        :meth:`summary` flags that case.
+        Effective degrees of freedom of the whole model, intercept included.
+    smooth_edf : float
+        Effective degrees of freedom of the smooth alone. Compare this against
+        `basis_dim`: if it comes close, the basis is saturated and `k` should
+        be raised. :meth:`summary` flags that case.
     basis_dim : int
         Columns the smooth actually got. Not `k`: a tensor product multiplies
         its margins, and either basis loses one column to the identifiability
@@ -171,6 +173,7 @@ class GamFit:
         self.edf: Optional[float] = None
         self.lam: Optional[np.ndarray] = None
         self.basis_dim: Optional[int] = None
+        self.smooth_edf: Optional[float] = None
         self.discrete_fallback = False
 
     def fit(self) -> "GamFit":
@@ -230,6 +233,10 @@ class GamFit:
         # product multiplies its margins, and either basis loses one column to
         # the identifiability constraint that the intercept absorbs.
         self.basis_dim = int(np.ravel(self.model.coef).size) - 1
+        # The smooth's own edf, so that it and basis_dim count the same
+        # coefficients -- `edf` includes the intercept and basis_dim does not,
+        # which would put their ratio just above 1 on a saturated fit.
+        self.smooth_edf = float(sum(self.model.edf_by_smooth.values()))
         return self
 
     def confint(self, level: float = 0.95) -> Tuple[np.ndarray, np.ndarray]:
@@ -278,9 +285,10 @@ class GamFit:
             "method": self.method,
             "discrete_fallback": self.discrete_fallback,
             "edf": self.edf,
+            "smooth_edf": self.smooth_edf,
             "basis_dim": self.basis_dim,
             "lambda": self.lam,
             "n": int(self.data["x"].size),
             "deviance_explained": float(self.model.deviance_explained),
-            "basis_saturated": self.edf > 0.95 * self.basis_dim,
+            "basis_saturated": self.smooth_edf > 0.95 * self.basis_dim,
         }

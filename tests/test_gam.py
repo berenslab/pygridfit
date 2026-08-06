@@ -126,11 +126,23 @@ def test_saturation_is_measured_against_the_real_basis_size():
     s = gm.summary()
 
     assert s["basis_dim"] == 12 * 12 - 1
-    assert s["edf"] > 12  # would have looked "saturated" against k alone
+    assert s["smooth_edf"] > 12  # would have looked "saturated" against k alone
     assert s["basis_saturated"] is False
 
     tp = GamFit(x, y, z, xn, yn, k=60, bs="tp", extend="always").fit()
     assert tp.summary()["basis_dim"] == 59
+
+
+def test_smooth_edf_never_exceeds_the_basis_it_lives_in():
+    """edf counts the intercept and basis_dim does not, so compare like with like."""
+    x, y, z = _sample(n=2000, noise=0.1, seed=14)
+    xn, yn = _nodes()
+
+    for bs, k in (("tp", 20), ("te", 8)):
+        gm = GamFit(x, y, z, xn, yn, k=k, bs=bs, extend="always").fit()
+        assert gm.smooth_edf <= gm.basis_dim + 1e-6
+        assert gm.smooth_edf < gm.edf  # the intercept is the difference
+        assert gm.summary()["basis_saturated"] is True
 
 
 def test_te_basis_gives_one_lambda_per_direction():
