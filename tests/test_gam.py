@@ -241,7 +241,19 @@ def test_output_grid_can_be_refined_without_changing_the_model():
 
 @pytest.mark.parametrize("res", [11, 37, 90])
 def test_predict_equals_refitting_at_that_resolution(res):
-    """The whole claim: one fit reads out at any grid. Must be exact, not close."""
+    """The whole claim: one fit reads out at any grid, with no refit.
+
+    The grids are exact -- they are meshgrids of the nodes and nothing computes
+    them. The surfaces are compared to a tolerance instead, because the
+    right-hand side is a *second fit*, and refitting is not bit-reproducible on
+    every BLAS: Apple's Accelerate reorders its threaded reductions between
+    calls, so two fits of the same data on the same nodes land ~3e-13 apart in
+    the coefficients. Pinning VECLIB_MAXIMUM_THREADS=1 makes it exact again,
+    which is what identifies the cause. OpenBLAS, and so CI, does not show it.
+
+    rtol is still four orders tighter than any real discrepancy: a model that
+    had actually changed with the grid would differ in the first few digits.
+    """
     x, y, z = _sample(n=2000, seed=10)
     fitted = GamFit(x, y, z, *_nodes(res=25), k=60, extend="always").fit()
 
@@ -249,8 +261,8 @@ def test_predict_equals_refitting_at_that_resolution(res):
     got = fitted.predict(nodes, nodes)
     refit = GamFit(x, y, z, nodes, nodes, k=60, extend="always").fit()
 
-    np.testing.assert_array_equal(got.zgrid, refit.zgrid)
-    np.testing.assert_array_equal(got.se_grid, refit.se_grid)
+    np.testing.assert_allclose(got.zgrid, refit.zgrid, rtol=1e-10)
+    np.testing.assert_allclose(got.se_grid, refit.se_grid, rtol=1e-10)
     np.testing.assert_array_equal(got.xgrid, refit.xgrid)
     np.testing.assert_array_equal(got.ygrid, refit.ygrid)
 

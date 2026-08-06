@@ -231,19 +231,23 @@ def validate_inputs(
     xmin, xmax = float(x.min()), float(x.max())
     ymin, ymax = float(y.min()), float(y.max())
 
-    # Expand xnodes, ynodes if scalar
+    # Expand xnodes, ynodes if scalar.
+    # np.array rather than np.asarray: `maybe_extend` below writes the extended
+    # boundary into these arrays, and asarray would hand back the caller's own
+    # array to be written through. The extended nodes are returned in `data`,
+    # which is how callers are meant to read them.
     if np.isscalar(xnodes):
         xnodes_arr = np.linspace(xmin, xmax, cast(int, xnodes))
         # Force the final node to match the data max, as in MATLAB
         xnodes_arr[-1] = xmax
     else:
-        xnodes_arr = np.asarray(xnodes, dtype=float).ravel()
+        xnodes_arr = np.array(xnodes, dtype=float).ravel()
 
     if np.isscalar(ynodes):
         ynodes_arr = np.linspace(ymin, ymax, cast(int, ynodes))
         ynodes_arr[-1] = ymax
     else:
-        ynodes_arr = np.asarray(ynodes, dtype=float).ravel()
+        ynodes_arr = np.array(ynodes, dtype=float).ravel()
 
     # Check for strictly increasing nodes
     dx = np.diff(xnodes_arr)

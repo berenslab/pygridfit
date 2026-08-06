@@ -317,3 +317,74 @@ def test_validate_inputs_insufficient_points():
             regularizer="gradient",
             solver="normal",
         )
+
+
+def test_validate_inputs_does_not_mutate_caller_nodes():
+    """Extending the boundary must not write through to the caller's arrays.
+
+    `maybe_extend` pushes the first/last node out to cover data lying outside
+    them. It used to do that to the very array the caller passed in, so a
+    variable holding the intended grid silently stopped describing it.
+    """
+    # data overruns the nodes on both sides, on both axes
+    x = np.array([-2.0, 1.0, 3.0, 12.5])
+    y = np.array([-1.5, 2.0, 4.0, 9.25])
+    z = np.array([0.0, 1.0, 2.0, 3.0])
+    xnodes = np.arange(0.0, 10.0)
+    ynodes = np.arange(0.0, 8.0)
+    xnodes_before, ynodes_before = xnodes.copy(), ynodes.copy()
+
+    _, data = validate_inputs(
+        x,
+        y,
+        z,
+        xnodes=xnodes,
+        ynodes=ynodes,
+        smoothness=1.0,
+        maxiter=10,
+        extend="always",
+        autoscale="off",
+        xscale=1.0,
+        yscale=1.0,
+        interp="bilinear",
+        regularizer="gradient",
+        solver="normal",
+    )
+
+    assert np.array_equal(xnodes, xnodes_before), "xnodes was mutated in place"
+    assert np.array_equal(ynodes, ynodes_before), "ynodes was mutated in place"
+
+    # the extension still happened -- it is reported through the returned data
+    assert data["xnodes"][0] == x.min()
+    assert data["xnodes"][-1] == x.max()
+    assert data["ynodes"][0] == y.min()
+    assert data["ynodes"][-1] == y.max()
+
+
+def test_validate_inputs_accepts_int_and_list_nodes():
+    """A non-float64 or non-array input must still reach the same result."""
+    x = np.array([0.5, 3.0, 7.0, 9.5])
+    y = np.array([0.5, 2.0, 5.0, 7.5])
+    z = np.array([0.0, 1.0, 2.0, 3.0])
+
+    results = []
+    for nodes in (np.arange(0, 11, dtype=np.int64), list(range(0, 11))):
+        _, data = validate_inputs(
+            x,
+            y,
+            z,
+            xnodes=nodes,
+            ynodes=np.arange(0.0, 9.0),
+            smoothness=1.0,
+            maxiter=10,
+            extend="always",
+            autoscale="off",
+            xscale=1.0,
+            yscale=1.0,
+            interp="bilinear",
+            regularizer="gradient",
+            solver="normal",
+        )
+        results.append(data["xnodes"])
+    assert np.allclose(results[0], results[1])
+    assert results[0].dtype == np.float64
