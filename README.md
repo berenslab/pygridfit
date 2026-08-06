@@ -1,6 +1,6 @@
 # pygridfit
 
-A Python port (`GridFit`) of the MATLAB [gridfit](https://www.mathworks.com/matlabcentral/fileexchange/8998-surface-fitting-using-gridfit) function (D'Errico, 2006).  
+Originally a Python port (`GridFit`) of the MATLAB [gridfit](https://www.mathworks.com/matlabcentral/fileexchange/8998-surface-fitting-using-gridfit) function (D'Errico, 2006), but with some improvement (`GridFit(smoothness="auto")`), and a new shiny method (`GamFit`).  
 
 
 ## Installation
