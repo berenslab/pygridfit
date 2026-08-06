@@ -1,4 +1,5 @@
 """pygridfit/utils.py"""
+
 from typing import Any, Dict, cast
 
 import numpy as np
@@ -32,7 +33,6 @@ def _resolve_abbrev(value: str, valid_options: list[str], fieldname: str) -> str
         raise ValueError(f"Invalid {fieldname} option: {value}")
     else:
         raise ValueError(f"Ambiguous {fieldname} option: {value}")
-
 
 
 def check_params(
@@ -89,7 +89,9 @@ def check_params(
     elif isinstance(smoothness, (list, tuple, np.ndarray)):
         smoothness = np.array(smoothness, dtype=float).flatten()
         if smoothness.size > 2 or np.any(smoothness <= 0):
-            raise ValueError("Smoothness must be a positive scalar or 2-element vector.")
+            raise ValueError(
+                "Smoothness must be a positive scalar or 2-element vector."
+            )
     else:
         # Must be scalar > 0 if it’s just a float
         if smoothness <= 0:
@@ -145,7 +147,7 @@ def check_params(
             raise ValueError("Overlap must be between 0 and 0.5 (inclusive).")
 
     return (smoothness, extend, interp, regularizer, solver, tilesize, overlap)
-  
+
 
 def validate_inputs(
     x: NDArray[np.float64] | list[float],
@@ -222,7 +224,9 @@ def validate_inputs(
     x, y, z = x[nan_mask], y[nan_mask], z[nan_mask]
 
     if len(x) < 3:
-        raise ValueError("Insufficient data for surface estimation (need at least 3 non-NaN points).")
+        raise ValueError(
+            "Insufficient data for surface estimation (need at least 3 non-NaN points)."
+        )
 
     xmin, xmax = float(x.min()), float(x.max())
     ymin, ymax = float(y.min()), float(y.max())
@@ -266,16 +270,13 @@ def validate_inputs(
 
     # Function to adjust node arrays if data extends beyond them
     def maybe_extend(
-        bound_val: float,
-        node_array: NDArray[np.float64],
-        side: str,
-        axis: str
-    ) -> None:     
+        bound_val: float, node_array: NDArray[np.float64], side: str, axis: str
+    ) -> None:
         """
         Possibly extend the node_array (in-place) if 'extend' is not 'never'.
         side is 'start' or 'end' to indicate which boundary we are checking.
         axis is 'x' or 'y' for error messages.
-        """   
+        """
         if side == "start":
             if bound_val < node_array[0]:
                 if extend == "always":
@@ -327,7 +328,6 @@ def validate_inputs(
     tx = np.clip((x - xnodes_arr[indx - 1]) / dx[indx - 1], 0, 1)
     ty = np.clip((y - ynodes_arr[indy - 1]) / dy[indy - 1], 0, 1)
 
-
     params = {
         "smoothness": smoothness,
         "maxiter": maxiter,
@@ -361,5 +361,5 @@ def validate_inputs(
         "xscale": xscale,
         "yscale": yscale,
     }
-    
+
     return params, data

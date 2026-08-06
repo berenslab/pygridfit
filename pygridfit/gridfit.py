@@ -1,4 +1,5 @@
 """pygridfit/gridfit.py"""
+
 import numpy as np
 
 from . import autosmooth, interpolation, regularizers, solvers, utils
@@ -7,11 +8,11 @@ from . import autosmooth, interpolation, regularizers, solvers, utils
 class GridFit:
     """
     Main class for scattered data gridding with optional smoothness regularization.
-    
+
     This class replicates functionality similar to MATLAB's gridfit: given scattered
     data points (x, y, z), it interpolates or approximates them on a regular grid
     defined by xnodes and ynodes, subject to a chosen regularization strategy.
-    
+
     Attributes
     ----------
     data : dict
@@ -35,9 +36,9 @@ class GridFit:
         x: np.ndarray,
         y: np.ndarray,
         z: np.ndarray,
-        xnodes: np.ndarray |int,
+        xnodes: np.ndarray | int,
         ynodes: np.ndarray | int,
-        smoothness: float | np.ndarray = 1.,
+        smoothness: float | np.ndarray = 1.0,
         extend: str = "warning",
         interp: str = "triangle",
         regularizer: str = "gradient",
@@ -46,7 +47,7 @@ class GridFit:
         autoscale: str = "on",
         xscale: float = 1.0,
         yscale: float = 1.0,
-    )->None:
+    ) -> None:
         """
         Initialize a GridFit instance with scattered data, grid definitions, and parameters.
 
@@ -87,16 +88,16 @@ class GridFit:
 
         # Store parameters
         self.params, self.data = utils.validate_inputs(
-            x=x, 
-            y=y, 
-            z=z, 
-            xnodes=xnodes, 
+            x=x,
+            y=y,
+            z=z,
+            xnodes=xnodes,
             ynodes=ynodes,
-            smoothness=smoothness, 
+            smoothness=smoothness,
             maxiter=maxiter,
-            extend=extend, 
+            extend=extend,
             autoscale=autoscale,
-            xscale=xscale, 
+            xscale=xscale,
             yscale=yscale,
             interp=interp,
             regularizer=regularizer,
@@ -109,7 +110,7 @@ class GridFit:
         self.smoothness_: float | np.ndarray | None = None
         self.edf_: float | None = None
 
-    def fit(self)->"GridFit":
+    def fit(self) -> "GridFit":
         """
         Build the interpolation and regularization matrices, solve the system,
         and store the fitted surface in `self.zgrid`, `self.xgrid`, and `self.ygrid`.
@@ -134,19 +135,21 @@ class GridFit:
         auto = isinstance(smoothness, str)
 
         # 2) build interpolation matrix A from `interpolation.py`
-        self.A = A = interpolation.build_interpolation_matrix(data, method=params['interp'])
+        self.A = A = interpolation.build_interpolation_matrix(
+            data, method=params["interp"]
+        )
 
         # 3) build regularizer Areg from `regularizers.py`.
         # Under "auto" the search is over a scalar, and a scalar smoothness only
         # ever enters Areg through an anisotropy ratio of 1 -- so building it at
         # 1.0 here gives exactly the matrix the selected value would have built.
         self.Areg = Areg = regularizers.build_regularizer_matrix(
-            data, reg_type=params['regularizer'],
-            smoothness=1.0 if auto else smoothness)
+            data, reg_type=params["regularizer"], smoothness=1.0 if auto else smoothness
+        )
 
         # 4) pick the smoothness from the data, if asked to
         if auto:
-            if params['solver'].lower() != "normal":
+            if params["solver"].lower() != "normal":
                 raise ValueError(
                     f"smoothness='auto' requires solver='normal', "
                     f"got solver={params['solver']!r}."
@@ -156,10 +159,18 @@ class GridFit:
         self.smoothness_ = smoothness
 
         # 5) combine and solve ( solver.* )
-        self.zgrid, self.xgrid, self.ygrid = solvers.solve_system(A, Areg, data, solver=params['solver'], smoothness=smoothness,  maxiter=params['maxiter'])
+        self.zgrid, self.xgrid, self.ygrid = solvers.solve_system(
+            A,
+            Areg,
+            data,
+            solver=params["solver"],
+            smoothness=smoothness,
+            maxiter=params["maxiter"],
+        )
 
         return self
-    
+
+
 class TiledGridFit:
     """
     A tiled version of GridFit, which handles extremely large grids by splitting
@@ -217,14 +228,14 @@ class TiledGridFit:
         autoscale : {"on","off"}, default="on"
             Whether to set xscale, yscale from average grid spacing on first pass.
         xscale, yscale : float, default=1.0
-            Regularization scaling factors. 
+            Regularization scaling factors.
         tilesize : int, default=100
             Number of grid columns/rows in each tile (before overlap).
         overlap : float, default=0.2
-            Fraction (0 <= overlap < 1) of tile size to overlap. 
+            Fraction (0 <= overlap < 1) of tile size to overlap.
             For example, 0.2 means 20% of tile dimension is used to blend edges.
         mask : np.ndarray, optional
-            A boolean mask of shape (ny, nx). True => this grid location is included, 
+            A boolean mask of shape (ny, nx). True => this grid location is included,
             False => excluded from the fit. If provided, it will be applied in each tile.
 
         Raises
@@ -240,16 +251,16 @@ class TiledGridFit:
         # Validate base parameters just like GridFit does
         # We'll store them in a dictionary "data" for consistency
         self.params, self.data = utils.validate_inputs(
-            x=x, 
-            y=y, 
-            z=z, 
-            xnodes=xnodes, 
+            x=x,
+            y=y,
+            z=z,
+            xnodes=xnodes,
             ynodes=ynodes,
-            smoothness=smoothness, 
+            smoothness=smoothness,
             maxiter=maxiter,
-            extend=extend, 
+            extend=extend,
             autoscale=autoscale,
-            xscale=xscale, 
+            xscale=xscale,
             yscale=yscale,
             interp=interp,
             regularizer=regularizer,
@@ -271,7 +282,6 @@ class TiledGridFit:
         """
         data = self.data
         params = self.params
-
 
         xnodes = data["xnodes"]
         ynodes = data["ynodes"]
@@ -351,8 +361,10 @@ class TiledGridFit:
                 y_max_tile = ynodes[ytind[-1]]
 
                 in_tile = (
-                    (xvals >= x_min_tile) & (xvals <= x_max_tile) &
-                    (yvals >= y_min_tile) & (yvals <= y_max_tile)
+                    (xvals >= x_min_tile)
+                    & (xvals <= x_max_tile)
+                    & (yvals >= y_min_tile)
+                    & (yvals <= y_max_tile)
                 )
                 k = np.where(in_tile)[0]
 

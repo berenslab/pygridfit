@@ -10,7 +10,9 @@ def test_nearest_interpolation_rounding_matches_matlab():
     z = np.array([1.0, 1.0, 1.0])
 
     _, data = validate_inputs(
-        x, y, z,
+        x,
+        y,
+        z,
         xnodes=np.array([0.0, 1.0]),
         ynodes=np.array([0.0, 1.0]),
         smoothness=1.0,

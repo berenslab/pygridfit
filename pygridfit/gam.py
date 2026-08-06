@@ -20,6 +20,7 @@ which is what makes it usable on large samples; ``gam`` is the direct fitter and
 is kept as a reference path. On an additive Gaussian fit the two agree to the
 digit, and ``bam`` is never slower.
 """
+
 import warnings
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
@@ -37,6 +38,7 @@ def _confint(zgrid, se_grid, level):
     if not 0.0 < level < 1.0:
         raise ValueError(f"level must be in (0, 1), got {level}")
     from scipy.stats import norm
+
     crit = float(norm.ppf(0.5 + level / 2.0))
     return zgrid - crit * se_grid, zgrid + crit * se_grid
 
@@ -196,9 +198,19 @@ class GamFit:
         # boundary extension. The interp/regularizer/solver arguments play no
         # part in a GAM fit and are only here to satisfy the validator.
         self.params, self.data = utils.validate_inputs(
-            x=x, y=y, z=z, xnodes=xnodes, ynodes=ynodes,
-            smoothness=1.0, maxiter=None, extend=extend, autoscale="on",
-            xscale=1.0, yscale=1.0, interp="triangle", regularizer="gradient",
+            x=x,
+            y=y,
+            z=z,
+            xnodes=xnodes,
+            ynodes=ynodes,
+            smoothness=1.0,
+            maxiter=None,
+            extend=extend,
+            autoscale="on",
+            xscale=1.0,
+            yscale=1.0,
+            interp="triangle",
+            regularizer="gradient",
             solver="normal",
         )
         self.k = k
@@ -237,6 +249,7 @@ class GamFit:
         self.discrete_fallback = False
         if self.engine == "bam":
             from hea.models.bam import bam
+
             if self.discrete:
                 # The discrete path can fail to converge on a strongly
                 # anisotropic tensor-product fit, and when it does it returns a
@@ -244,21 +257,30 @@ class GamFit:
                 # fit on the uncompressed path, which handles those cases.
                 with warnings.catch_warnings(record=True) as caught:
                     warnings.simplefilter("always")
-                    self.model = bam(formula, df, method=self.method,
-                                     gamma=self.gamma, discrete=True)
+                    self.model = bam(
+                        formula, df, method=self.method, gamma=self.gamma, discrete=True
+                    )
                 if any("did not converge" in str(c.message) for c in caught):
                     self.discrete_fallback = True
-                    self.model = bam(formula, df, method=self.method,
-                                     gamma=self.gamma, discrete=False)
+                    self.model = bam(
+                        formula,
+                        df,
+                        method=self.method,
+                        gamma=self.gamma,
+                        discrete=False,
+                    )
                 else:
                     for c in caught:  # anything else still deserves to surface
-                        warnings.warn_explicit(c.message, c.category,
-                                               c.filename, c.lineno)
+                        warnings.warn_explicit(
+                            c.message, c.category, c.filename, c.lineno
+                        )
             else:
-                self.model = bam(formula, df, method=self.method,
-                                 gamma=self.gamma, discrete=False)
+                self.model = bam(
+                    formula, df, method=self.method, gamma=self.gamma, discrete=False
+                )
         else:
             from hea.models.gam import gam
+
             self.model = gam(formula, df, method=self.method, gamma=self.gamma)
 
         surface = self._evaluate(data["xnodes"], data["ynodes"])
@@ -306,6 +328,7 @@ class GamFit:
     def _evaluate(self, xnodes: np.ndarray, ynodes: np.ndarray) -> "GridSurface":
         """Read the fitted smooth out on one grid. No refit."""
         import polars as pl
+
         xgrid, ygrid = np.meshgrid(xnodes, ynodes, indexing="xy")
         newdata = pl.DataFrame({"x": xgrid.ravel(), "y": ygrid.ravel()})
         # se_fit widens the returned frame to (fit, se.fit)

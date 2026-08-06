@@ -23,44 +23,38 @@ def test_check_params_happy_path():
         final_reg,
         final_solver,
         final_tilesize,
-        final_overlap
+        final_overlap,
     ) = check_params(
-        smoothness,
-        extend,
-        interpolation,
-        regularizer,
-        solver,
-        tilesize,
-        overlap
+        smoothness, extend, interpolation, regularizer, solver, tilesize, overlap
     )
 
     # Assertions
     assert np.allclose(final_smoothness, np.array([1.0, 2.0]))
-    assert final_extend == "warning"       # 'warn' -> 'warning'
-    assert final_interp == "triangle"      # 'tri' -> 'triangle'
-    assert final_reg == "diffusion"        # 'lapl' -> 'diffusion'
-    assert final_solver == "normal"     # '\\' -> 'backslash'
+    assert final_extend == "warning"  # 'warn' -> 'warning'
+    assert final_interp == "triangle"  # 'tri' -> 'triangle'
+    assert final_reg == "diffusion"  # 'lapl' -> 'diffusion'
+    assert final_solver == "normal"  # '\\' -> 'backslash'
     assert final_tilesize == 100
     assert final_overlap == 0.3
-    
+
 
 def test_check_params_smoothness_scalar():
     """
     Smoothness = scalar float > 0
     """
-    (smooth, *_ ) = check_params(
-        2.0, "never", "bilinear", "springs", "lsqr", None, None
-    )
+    (smooth, *_) = check_params(2.0, "never", "bilinear", "springs", "lsqr", None, None)
     assert smooth == 2.0
+
 
 def test_check_params_smoothness_none_defaults_to_1():
     """
     If smoothness is None, it should default to 1.0
     """
-    (smooth, *_ ) = check_params(
+    (smooth, *_) = check_params(
         None, "never", "bilinear", "springs", "lsqr", None, None
     )
     assert smooth == 1.0
+
 
 @pytest.mark.parametrize("invalid_smoothness", [-1, 0])
 def test_check_params_smoothness_invalid_scalar(invalid_smoothness):
@@ -73,31 +67,35 @@ def test_check_params_smoothness_invalid_scalar(invalid_smoothness):
             extend="warning",
             interp="triangle",
             regularizer="gradient",
-            solver="normal"
+            solver="normal",
         )
 
 
 @pytest.mark.parametrize("invalid_smoothness", [[1.0, -2], [1.0, 2.0, 3.0]])
 def test_check_params_smoothness_invalid_array(invalid_smoothness):
     """
-    Any negative or zero in the array, or length > 2 => 
+    Any negative or zero in the array, or length > 2 =>
     'Smoothness must be a positive scalar or 2-element vector.'
     """
-    with pytest.raises(ValueError, match="Smoothness must be a positive scalar or 2-element vector"):
+    with pytest.raises(
+        ValueError, match="Smoothness must be a positive scalar or 2-element vector"
+    ):
         check_params(
             smoothness=invalid_smoothness,
             extend="warning",
             interp="triangle",
             regularizer="gradient",
-            solver="normal"
+            solver="normal",
         )
- 
+
+
 def test_check_params_extend_invalid():
     """
     'foobar' is not a valid partial match => ValueError
     """
     with pytest.raises(ValueError, match="Invalid extend option: foobar"):
         check_params(1.0, "foobar", "triangle", "gradient", "normal")
+
 
 @pytest.mark.parametrize("val", [2.9999, -10, 0])
 def test_check_params_tilesize_invalid(val):
@@ -107,20 +105,27 @@ def test_check_params_tilesize_invalid(val):
     with pytest.raises(ValueError, match="Tilesize must be >= 3 or inf"):
         check_params(1.0, "never", "bilinear", "diffusion", "normal", val, 0.2)
 
+
 def test_check_params_tilesize_ok_inf():
     """
     tilesize=None => inf => pass
     """
-    *_ , final_tilesize, _ = check_params(1.0, "never", "bilinear", "diffusion", "normal")
+    *_, final_tilesize, _ = check_params(
+        1.0, "never", "bilinear", "diffusion", "normal"
+    )
     assert final_tilesize == float("inf")
+
 
 def test_check_params_overlap_default():
     """
     overlap=None => default 0.20
     """
-    *_, final_tilesize, final_overlap = check_params(1.0, "never", "bilinear", "diffusion", "normal", 200, None)
+    *_, final_tilesize, final_overlap = check_params(
+        1.0, "never", "bilinear", "diffusion", "normal", 200, None
+    )
     assert final_tilesize == 200
     assert final_overlap == 0.20
+
 
 @pytest.mark.parametrize("bad_overlap", [-0.01, 0.51, 10])
 def test_check_params_overlap_out_of_bounds(bad_overlap):
@@ -137,6 +142,7 @@ def test_check_params_solver_symmlq_not_supported():
 #                         validate_inputs tests
 # -----------------------------------------------------------------------------------
 
+
 def test_validate_inputs_happy_path():
     """
     Provide a valid set of x,y,z, plus integer xnodes,ynodes => check shape & defaults
@@ -150,8 +156,11 @@ def test_validate_inputs_happy_path():
     z[20] = np.nan
 
     params, data = validate_inputs(
-        x, y, z,
-        xnodes=5, ynodes=5,
+        x,
+        y,
+        z,
+        xnodes=5,
+        ynodes=5,
         smoothness=1.5,
         maxiter=None,
         extend="warning",
@@ -173,11 +182,16 @@ def test_validate_inputs_happy_path():
     assert data["ngrid"] == 25
     # autoscale => xscale, yscale are set to average spacing
     assert params["autoscale"] == "off"
-    assert data["xscale"] == pytest.approx( (data["xnodes"][1:] - data["xnodes"][:-1]).mean() )
-    assert data["yscale"] == pytest.approx( (data["ynodes"][1:] - data["ynodes"][:-1]).mean() )
+    assert data["xscale"] == pytest.approx(
+        (data["xnodes"][1:] - data["xnodes"][:-1]).mean()
+    )
+    assert data["yscale"] == pytest.approx(
+        (data["ynodes"][1:] - data["ynodes"][:-1]).mean()
+    )
 
     # Check maxiter => default = min(10000, ngrid)
     assert params["maxiter"] == 25
+
 
 def test_validate_inputs_arrays_xnodes_ynodes():
     """
@@ -190,7 +204,9 @@ def test_validate_inputs_arrays_xnodes_ynodes():
     ynodes = np.array([1.0, 5.5, 11.0])
 
     params, data = validate_inputs(
-        x, y, z,
+        x,
+        y,
+        z,
         xnodes=xnodes,
         ynodes=ynodes,
         smoothness=1.0,
@@ -201,7 +217,7 @@ def test_validate_inputs_arrays_xnodes_ynodes():
         yscale=1.0,
         interp="bilinear",
         regularizer="diffusion",
-        solver="normal"
+        solver="normal",
     )
     # Because extend="always", the min x < node_array[0], so node_array[0] => 1.0
     # Actually data’s min x=1, which is > original node_array[0]=0 => no extension needed on the low side
@@ -230,7 +246,9 @@ def test_validate_inputs_extends_nodes_when_requested():
     ynodes = np.array([0.0, 0.5, 1.0])
 
     _, data = validate_inputs(
-        x, y, z,
+        x,
+        y,
+        z,
         xnodes=xnodes,
         ynodes=ynodes,
         smoothness=1.0,
@@ -247,6 +265,7 @@ def test_validate_inputs_extends_nodes_when_requested():
     assert data["xnodes"][0] == pytest.approx(-0.4)
     assert data["ynodes"][-1] == pytest.approx(1.2)
 
+
 def test_validate_inputs_bad_nodes():
     """
     xnodes or ynodes non-monotonic => ValueError
@@ -257,11 +276,13 @@ def test_validate_inputs_bad_nodes():
     xnodes = [0, 3, 2]  # not strictly increasing
     with pytest.raises(ValueError, match="must be strictly increasing"):
         validate_inputs(
-            x, y, z,
+            x,
+            y,
+            z,
             xnodes=xnodes,
             ynodes=3,
             smoothness=1.0,
-            maxiter= None,
+            maxiter=None,
             extend="warning",
             autoscale="off",
             xscale=1.0,
@@ -270,6 +291,7 @@ def test_validate_inputs_bad_nodes():
             regularizer="gradient",
             solver="normal",
         )
+
 
 def test_validate_inputs_insufficient_points():
     """
@@ -280,8 +302,11 @@ def test_validate_inputs_insufficient_points():
     z = [10, 11, np.nan]
     with pytest.raises(ValueError, match="Insufficient data"):
         validate_inputs(
-            x, y, z,
-            xnodes=3, ynodes=3,
+            x,
+            y,
+            z,
+            xnodes=3,
+            ynodes=3,
             smoothness=1.0,
             maxiter=10,
             extend="warning",

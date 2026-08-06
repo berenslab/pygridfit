@@ -36,7 +36,9 @@ def test_auto_matches_passing_the_selected_value_by_hand():
     x, y, z = _sample()
     xn, yn = _nodes()
     auto = GridFit(x, y, z, xn, yn, smoothness="auto", extend="always").fit()
-    manual = GridFit(x, y, z, xn, yn, smoothness=auto.smoothness_, extend="always").fit()
+    manual = GridFit(
+        x, y, z, xn, yn, smoothness=auto.smoothness_, extend="always"
+    ).fit()
 
     np.testing.assert_array_equal(auto.zgrid, manual.zgrid)
 
@@ -58,8 +60,17 @@ def test_auto_beats_the_default_smoothness():
 def test_auto_works_for_every_interp_and_regularizer(interp, regularizer):
     x, y, z = _sample(n=800)
     xn, yn = _nodes(res=25)
-    gf = GridFit(x, y, z, xn, yn, smoothness="auto", interp=interp,
-                 regularizer=regularizer, extend="always").fit()
+    gf = GridFit(
+        x,
+        y,
+        z,
+        xn,
+        yn,
+        smoothness="auto",
+        interp=interp,
+        regularizer=regularizer,
+        extend="always",
+    ).fit()
 
     assert np.all(np.isfinite(gf.zgrid))
     assert 1e-4 < gf.smoothness_ < 1e4
@@ -69,8 +80,9 @@ def test_auto_requires_the_normal_solver():
     x, y, z = _sample(n=400)
     xn, yn = _nodes(res=20)
     with pytest.raises(ValueError, match="requires solver='normal'"):
-        GridFit(x, y, z, xn, yn, smoothness="auto", solver="lsqr",
-                extend="always").fit()
+        GridFit(
+            x, y, z, xn, yn, smoothness="auto", solver="lsqr", extend="always"
+        ).fit()
 
 
 def test_unknown_smoothness_string_is_rejected():
@@ -95,15 +107,29 @@ def test_fixed_smoothness_still_reports_itself():
 
 def test_select_smoothness_reports_its_work():
     from pygridfit import interpolation, regularizers, utils
+
     x, y, z = _sample(n=600)
     xn, yn = _nodes(res=25)
     params, data = utils.validate_inputs(
-        x=x, y=y, z=z, xnodes=xn, ynodes=yn, smoothness=1.0, maxiter=None,
-        extend="always", autoscale="on", xscale=1.0, yscale=1.0,
-        interp="triangle", regularizer="gradient", solver="normal")
+        x=x,
+        y=y,
+        z=z,
+        xnodes=xn,
+        ynodes=yn,
+        smoothness=1.0,
+        maxiter=None,
+        extend="always",
+        autoscale="on",
+        xscale=1.0,
+        yscale=1.0,
+        interp="triangle",
+        regularizer="gradient",
+        solver="normal",
+    )
     A = interpolation.build_interpolation_matrix(data, method="triangle")
-    Areg = regularizers.build_regularizer_matrix(data, reg_type="gradient",
-                                                 smoothness=1.0)
+    Areg = regularizers.build_regularizer_matrix(
+        data, reg_type="gradient", smoothness=1.0
+    )
 
     sm, info = select_smoothness(A, Areg, data["z"])
     assert 1e-4 < sm < 1e4
@@ -113,15 +139,29 @@ def test_select_smoothness_reports_its_work():
 
 def test_select_smoothness_rejects_a_bad_bracket():
     from pygridfit import interpolation, regularizers, utils
+
     x, y, z = _sample(n=300)
     xn, yn = _nodes(res=15)
     _, data = utils.validate_inputs(
-        x=x, y=y, z=z, xnodes=xn, ynodes=yn, smoothness=1.0, maxiter=None,
-        extend="always", autoscale="on", xscale=1.0, yscale=1.0,
-        interp="triangle", regularizer="gradient", solver="normal")
+        x=x,
+        y=y,
+        z=z,
+        xnodes=xn,
+        ynodes=yn,
+        smoothness=1.0,
+        maxiter=None,
+        extend="always",
+        autoscale="on",
+        xscale=1.0,
+        yscale=1.0,
+        interp="triangle",
+        regularizer="gradient",
+        solver="normal",
+    )
     A = interpolation.build_interpolation_matrix(data, method="triangle")
-    Areg = regularizers.build_regularizer_matrix(data, reg_type="gradient",
-                                                 smoothness=1.0)
+    Areg = regularizers.build_regularizer_matrix(
+        data, reg_type="gradient", smoothness=1.0
+    )
     with pytest.raises(ValueError, match="bounds"):
         select_smoothness(A, Areg, data["z"], bounds=(10.0, 1.0))
 
@@ -130,8 +170,9 @@ def test_tiled_gridfit_accepts_auto():
     """Each tile selects its own smoothness; the blend must still be finite."""
     x, y, z = _sample(n=2000, seed=5)
     xn, yn = _nodes(res=40)
-    til = TiledGridFit(x, y, z, xn, yn, smoothness="auto", extend="always",
-                       tilesize=20, overlap=0.25).fit()
+    til = TiledGridFit(
+        x, y, z, xn, yn, smoothness="auto", extend="always", tilesize=20, overlap=0.25
+    ).fit()
 
     assert til.zgrid.shape == (yn.size, xn.size)
     assert np.isfinite(til.zgrid).all()

@@ -69,7 +69,7 @@ def test_se_widens_where_the_data_thins_out():
     rng = np.random.default_rng(7)
     n = 3000
     x, y = rng.uniform(0, 100, n), rng.uniform(0, 100, n)
-    keep = (x - 50.0) ** 2 + (y - 50.0) ** 2 > 22.0 ** 2
+    keep = (x - 50.0) ** 2 + (y - 50.0) ** 2 > 22.0**2
     x, y = x[keep], y[keep]
     z = _surface(x, y) + rng.normal(0, 0.3, x.size)
 
@@ -184,8 +184,9 @@ def test_discrete_falls_back_when_it_fails_to_converge():
     xn, yn = _nodes(res=40)
 
     auto = GamFit(x, y, z, xn, yn, k=10, bs="te", extend="always").fit()
-    plain = GamFit(x, y, z, xn, yn, k=10, bs="te", discrete=False,
-                   extend="always").fit()
+    plain = GamFit(
+        x, y, z, xn, yn, k=10, bs="te", discrete=False, extend="always"
+    ).fit()
 
     assert auto.discrete_fallback is True
     assert auto.summary()["discrete_fallback"] is True
@@ -193,10 +194,13 @@ def test_discrete_falls_back_when_it_fails_to_converge():
     assert abs(auto.edf - plain.edf) < 0.5
 
 
-@pytest.mark.parametrize("kwargs,match", [
-    ({"bs": "cr"}, "bs must be"),
-    ({"engine": "mgcv"}, "engine must be"),
-])
+@pytest.mark.parametrize(
+    "kwargs,match",
+    [
+        ({"bs": "cr"}, "bs must be"),
+        ({"engine": "mgcv"}, "engine must be"),
+    ],
+)
 def test_invalid_arguments_are_rejected(kwargs, match):
     x, y, z = _sample(n=200)
     xn, yn = _nodes(res=10)

@@ -28,6 +28,7 @@ GCV (``gamma = 1``) undersmooths badly whenever the grid carries far more nodes
 than the data has points, which is the normal situation for gridfit; the
 default of 1.2 follows Kim & Gu and costs nothing.
 """
+
 from typing import Any, Dict, Tuple
 
 import numpy as np
@@ -163,28 +164,31 @@ def select_smoothness(
     scorer = _Scorer(A, Areg, z, n_probe=n_probe, seed=seed, gamma=gamma)
     if scorer.scale == 0.0:
         # A degenerate regularizer means no smoothness has any effect.
-        return 1.0, {"gcv": np.nan, "edf": np.nan, "iterations": 0,
-                     "factorizations": 0}
+        return 1.0, {"gcv": np.nan, "edf": np.nan, "iterations": 0, "factorizations": 0}
 
     inv_phi = (np.sqrt(5.0) - 1.0) / 2.0
     a, b = np.log10(lo), np.log10(hi)
     c, d = b - inv_phi * (b - a), a + inv_phi * (b - a)
-    fc = scorer.score(10.0 ** c)[0]
-    fd = scorer.score(10.0 ** d)[0]
+    fc = scorer.score(10.0**c)[0]
+    fd = scorer.score(10.0**d)[0]
 
     iterations = 0
     while b - a > tol and iterations < 60:
         if fc < fd:
             b, d, fd = d, c, fc
             c = b - inv_phi * (b - a)
-            fc = scorer.score(10.0 ** c)[0]
+            fc = scorer.score(10.0**c)[0]
         else:
             a, c, fc = c, d, fd
             d = a + inv_phi * (b - a)
-            fd = scorer.score(10.0 ** d)[0]
+            fd = scorer.score(10.0**d)[0]
         iterations += 1
 
     smoothness = 10.0 ** ((a + b) / 2.0)
     gcv, _, edf = scorer.score(smoothness)
-    return smoothness, {"gcv": gcv, "edf": edf, "iterations": iterations,
-                        "factorizations": scorer.n_factorizations}
+    return smoothness, {
+        "gcv": gcv,
+        "edf": edf,
+        "iterations": iterations,
+        "factorizations": scorer.n_factorizations,
+    }

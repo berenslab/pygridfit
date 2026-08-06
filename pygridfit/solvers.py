@@ -1,4 +1,5 @@
 """pygridfit/solvers.py"""
+
 from typing import Any, Dict, Tuple
 
 import numpy as np
@@ -14,7 +15,7 @@ def solve_system(
     smoothness: float | np.ndarray = 1.0,
     solver: str = "normal",
     maxiter: int | None = None,
-    tol: float | None = None
+    tol: float | None = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Combine A and Areg with the chosen smoothing, then solve the system
@@ -87,15 +88,16 @@ def solve_system(
         rhs = A_combined.T @ rhs_combined
         zgrid_flat = cho_solve(lhs, rhs)
 
-    elif solver == 'lsqr':
+    elif solver == "lsqr":
         # Directly solve A_combined x = rhs_combined with lsqr
         # (least-squares solution to rectangular system)
         if tol is None:
             zvals = zvals
             zrange = abs(zvals.max() - zvals.min()) if zvals.size else 1.0
             tol = zrange * 1e-13
-        zgrid_flat, istop = lsqr(A_combined, rhs_combined, atol=tol, btol=tol,
-                                      iter_lim=maxiter)[:2]
+        zgrid_flat, istop = lsqr(
+            A_combined, rhs_combined, atol=tol, btol=tol, iter_lim=maxiter
+        )[:2]
         if istop == 1:
             print(f"[lsqr warning] Reached maxiter={maxiter} without convergence.")
         elif istop == 3:
@@ -104,11 +106,9 @@ def solve_system(
             print("[lsqr warning] Scalar quantities in LSQR got too large or small.")
 
     else:
-        raise ValueError(
-            f"Unknown solver '{solver}'. Choose from ['normal','lsqr']."
-        )
+        raise ValueError(f"Unknown solver '{solver}'. Choose from ['normal','lsqr'].")
 
-    zgrid = zgrid_flat.reshape(ny, nx, order="F") # To be consistent with MATLAB
+    zgrid = zgrid_flat.reshape(ny, nx, order="F")  # To be consistent with MATLAB
     xgrid, ygrid = np.meshgrid(xnodes, ynodes, indexing="xy")
 
     return zgrid, xgrid, ygrid

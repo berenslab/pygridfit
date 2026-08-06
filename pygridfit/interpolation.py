@@ -1,4 +1,5 @@
 """pygridfit/interpolation.py"""
+
 from typing import Any, Dict
 
 import numpy as np
@@ -8,7 +9,7 @@ from scipy.sparse import csr_matrix
 def build_interpolation_matrix(data: Dict[str, Any], method: str) -> csr_matrix:
     """
     Construct the interpolation matrix A depending on the chosen method.
-    
+
     Parameters
     ----------
     data : Dict[str, Any]
@@ -20,7 +21,7 @@ def build_interpolation_matrix(data: Dict[str, Any], method: str) -> csr_matrix:
             used by the interpolation routines.
     method : str
         The interpolation method. One of {"triangle", "bilinear", "nearest"}.
-    
+
     Returns
     -------
     A : csr_matrix
@@ -52,7 +53,7 @@ def _build_triangle_matrix(data: Dict[str, Any]) -> csr_matrix:
           - "ind": the 1-based cell index for each data point
           - "ngrid": total number of grid points
           - "ny": number of grid points along y dimension
-    
+
     Returns
     -------
     A_coo.to_csr() : csr_matrix
@@ -80,13 +81,14 @@ def _build_triangle_matrix(data: Dict[str, Any]) -> csr_matrix:
     row_indices = np.tile(rows[:, None], 3).ravel()
     col_indices = np.stack([ind, ind + ny + 1, ind + L], axis=1).ravel() - 1
 
-    mask = (vals != 0)
+    mask = vals != 0
     vals = vals[mask]
     row_indices = row_indices[mask]
     col_indices = col_indices[mask]
 
     A_csr = csr_matrix((vals, (row_indices, col_indices)), shape=(n, ngrid))
     return A_csr
+
 
 def _build_nearest_matrix(data: Dict[str, Any]) -> csr_matrix:
     """
@@ -107,7 +109,7 @@ def _build_nearest_matrix(data: Dict[str, Any]) -> csr_matrix:
           - "ind": 1-based cell index for each data point
           - "ny": number of grid points along y dimension
           - "ngrid": total number of grid points
-    
+
     Returns
     -------
     A_csr : csr_matrix
@@ -143,7 +145,7 @@ def _build_bilinear_matrix(data: Dict[str, Any]) -> csr_matrix:
     Builds the interpolation matrix A for bilinear interpolation in each grid cell,
     replicating the MATLAB snippet:
 
-      A = sparse( (1:n)', [ind, ind+1, ind+ny, ind+ny+1], 
+      A = sparse( (1:n)', [ind, ind+1, ind+ny, ind+ny+1],
                   [(1-tx).*(1-ty), (1-tx).*ty, tx.*(1-ty), tx.*ty],
                   n, ngrid );
 
@@ -158,13 +160,13 @@ def _build_bilinear_matrix(data: Dict[str, Any]) -> csr_matrix:
           - "ind": 1-based cell index
           - "ngrid": total grid points
           - "ny": number of grid points along y dimension
-    
+
     Returns
     -------
     A_csr : csr_matrix
         The bilinear interpolation matrix of shape (n, ngrid).
     """
-    
+
     n = len(data["x"])
     ngrid = data["ngrid"]
     ny = data["ny"]
@@ -173,27 +175,19 @@ def _build_bilinear_matrix(data: Dict[str, Any]) -> csr_matrix:
     rows = np.arange(n)
 
     # corner weights: 4 corners => each data point yields 4 entries
-    corner_vals = np.stack([
-        (1 - tx)*(1 - ty),
-        (1 - tx)*ty,
-        tx*(1 - ty),
-        tx*ty
-    ], axis=1).ravel()
+    corner_vals = np.stack(
+        [(1 - tx) * (1 - ty), (1 - tx) * ty, tx * (1 - ty), tx * ty], axis=1
+    ).ravel()
 
     # row indices: replicate each data index 4 times
     row_indices = np.tile(rows[:, None], 4).ravel()
 
     # col_indices in MATLAB: [ind, ind+1, ind+ny, ind+ny+1]
     # shift by -1 for Python 0-based
-    col_indices = np.stack([
-        ind,
-        ind + 1,
-        ind + ny,
-        ind + ny + 1
-    ], axis=1).ravel() - 1
+    col_indices = np.stack([ind, ind + 1, ind + ny, ind + ny + 1], axis=1).ravel() - 1
 
     # Optionally, mask out any zero weights if you want
-    mask = (corner_vals != 0)
+    mask = corner_vals != 0
     corner_vals = corner_vals[mask]
     row_indices = row_indices[mask]
     col_indices = col_indices[mask]
