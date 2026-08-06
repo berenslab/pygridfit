@@ -20,7 +20,7 @@ pip install -e pygridfit
 
 ## Usage
 
-See the [example](https://github.com/berenslab/pygridfit/blob/main/notebooks/example.ipynb) notebook for usage.
+See the [gridfit example](https://github.com/berenslab/pygridfit/blob/main/notebooks/example.gridfit.ipynb) notebook for usage, and the [gamfit example](https://github.com/berenslab/pygridfit/blob/main/notebooks/example.gamfit.ipynb) for the two features below.
 
 ### Learning the smoothness from the data
 
