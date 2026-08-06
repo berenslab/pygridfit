@@ -93,6 +93,46 @@ def test_bam_and_gam_engines_agree():
     assert abs(b.edf - g.edf) < 0.5
 
 
+def test_te_accepts_a_per_margin_k():
+    """(kx, ky) must size the two directions separately, not be silently ignored."""
+    x, y, z = _sample(n=2000, seed=12)
+    xn, yn = _nodes()
+
+    square = GamFit(x, y, z, xn, yn, k=8, bs="te", extend="always").fit()
+    wide = GamFit(x, y, z, xn, yn, k=(16, 4), bs="te", extend="always").fit()
+
+    assert square.basis_dim == 8 * 8 - 1
+    assert wide.basis_dim == 16 * 4 - 1
+    assert wide.summary()["k"] == (16, 4)
+
+
+def test_per_margin_k_is_rejected_for_the_thin_plate_basis():
+    x, y, z = _sample(n=300)
+    xn, yn = _nodes(res=12)
+    with pytest.raises(ValueError, match="per-margin k needs bs='te'"):
+        GamFit(x, y, z, xn, yn, k=(10, 5), bs="tp")
+    with pytest.raises(ValueError, match="one entry per margin"):
+        GamFit(x, y, z, xn, yn, k=(10, 5, 3), bs="te")
+    with pytest.raises(ValueError, match="at least 3"):
+        GamFit(x, y, z, xn, yn, k=2)
+
+
+def test_saturation_is_measured_against_the_real_basis_size():
+    """A tensor product has k**2 columns, so comparing edf to k over-reports."""
+    x, y, z = _sample(n=3000, noise=1.0, seed=13)
+    xn, yn = _nodes()
+
+    gm = GamFit(x, y, z, xn, yn, k=12, bs="te", extend="always").fit()
+    s = gm.summary()
+
+    assert s["basis_dim"] == 12 * 12 - 1
+    assert s["edf"] > 12  # would have looked "saturated" against k alone
+    assert s["basis_saturated"] is False
+
+    tp = GamFit(x, y, z, xn, yn, k=60, bs="tp", extend="always").fit()
+    assert tp.summary()["basis_dim"] == 59
+
+
 def test_te_basis_gives_one_lambda_per_direction():
     rng = np.random.default_rng(11)
     n = 2500

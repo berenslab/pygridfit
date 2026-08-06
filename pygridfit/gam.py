@@ -47,8 +47,12 @@ class GamFit:
         Coordinate meshes, same shape as `zgrid`.
     edf : float
         Effective degrees of freedom of the fitted smooth. If this comes back
-        near `k` the basis is saturated and `k` should be raised;
+        near `basis_dim` the basis is saturated and `k` should be raised;
         :meth:`summary` flags that case.
+    basis_dim : int
+        Columns the smooth actually got. Not `k`: a tensor product multiplies
+        its margins, and either basis loses one column to the identifiability
+        constraint.
     lam : np.ndarray
         The selected smoothing parameter(s) -- one for `bs="tp"`, one per
         direction for `bs="te"`.
@@ -80,11 +84,20 @@ class GamFit:
         xnodes, ynodes : np.ndarray or int
             Output grid. If array-like, strictly increasing nodes; if int, that
             many nodes spanning min -> max of x or y.
-        k : int, default=200
+        k : int or (int, int), default=200
             Basis dimension of the smooth. This is the model's complexity, and
-            is unrelated to the output grid size. Under `bs="te"` it is the
-            dimension per margin, so the basis has k**2 columns -- pass a much
-            smaller number there.
+            is unrelated to the output grid size.
+
+            Under `bs="tp"` it must be a single number: a thin-plate basis
+            spans both covariates at once and has only one dimension.
+
+            Under `bs="te"` it is the dimension *per margin*, so a scalar `k`
+            builds a basis of k**2 columns -- pass a much smaller number there.
+            A pair `(kx, ky)` sizes the two directions separately, which is
+            what a surface that is rough along one axis and smooth along the
+            other actually wants: it buys the same accuracy for far fewer
+            coefficients than raising a scalar `k` until the rough direction
+            is resolved.
         bs : {"tp", "te"}, default="tp"
             Basis. "tp" is a thin-plate regression spline, isotropic in x and y.
             "te" builds a tensor product, giving each direction its own
@@ -120,6 +133,20 @@ class GamFit:
         if engine not in ("bam", "gam"):
             raise ValueError(f"engine must be 'bam' or 'gam', got {engine!r}")
 
+        if isinstance(k, (tuple, list, np.ndarray)):
+            k = tuple(int(v) for v in np.ravel(k))
+            if bs != "te":
+                raise ValueError(
+                    f"a per-margin k needs bs='te'; bs={bs!r} spans both "
+                    f"covariates with a single basis, so k must be one number"
+                )
+            if len(k) != 2:
+                raise ValueError(f"k must have one entry per margin (2), got {len(k)}")
+        else:
+            k = int(k)
+        if np.any(np.asarray(k) < 3):
+            raise ValueError(f"k must be at least 3, got {k}")
+
         # Reuse gridfit's own input handling: NaN removal, node generation,
         # boundary extension. The interp/regularizer/solver arguments play no
         # part in a GAM fit and are only here to satisfy the validator.
@@ -129,7 +156,7 @@ class GamFit:
             xscale=1.0, yscale=1.0, interp="triangle", regularizer="gradient",
             solver="normal",
         )
-        self.k = int(k)
+        self.k = k
         self.bs = bs
         self.engine = engine
         self.method = method if method is not None else _METHOD_DEFAULT[engine]
@@ -143,6 +170,7 @@ class GamFit:
         self.model: Any = None
         self.edf: Optional[float] = None
         self.lam: Optional[np.ndarray] = None
+        self.basis_dim: Optional[int] = None
         self.discrete_fallback = False
 
     def fit(self) -> "GamFit":
@@ -156,7 +184,9 @@ class GamFit:
         df = pl.DataFrame({"x": data["x"], "y": data["y"], "z": data["z"]})
         term = "s" if self.bs == "tp" else "te"
         basis = "" if self.bs == "te" else ", bs='tp'"
-        formula = f"z ~ {term}(x, y{basis}, k={self.k})"
+        # a per-margin k reaches the formula parser as R's c(...), not a tuple
+        k = f"c({self.k[0]}, {self.k[1]})" if isinstance(self.k, tuple) else self.k
+        formula = f"z ~ {term}(x, y{basis}, k={k})"
 
         self.discrete_fallback = False
         if self.engine == "bam":
@@ -196,6 +226,10 @@ class GamFit:
         self.ygrid = ygrid
         self.edf = float(self.model.edf_total)
         self.lam = np.asarray(self.model.full_sp, dtype=float).ravel()
+        # The columns the smooth actually got, which is not `k`: a tensor
+        # product multiplies its margins, and either basis loses one column to
+        # the identifiability constraint that the intercept absorbs.
+        self.basis_dim = int(np.ravel(self.model.coef).size) - 1
         return self
 
     def confint(self, level: float = 0.95) -> Tuple[np.ndarray, np.ndarray]:
@@ -244,8 +278,9 @@ class GamFit:
             "method": self.method,
             "discrete_fallback": self.discrete_fallback,
             "edf": self.edf,
+            "basis_dim": self.basis_dim,
             "lambda": self.lam,
             "n": int(self.data["x"].size),
             "deviance_explained": float(self.model.deviance_explained),
-            "basis_saturated": self.edf is not None and self.edf > 0.95 * self.k,
+            "basis_saturated": self.edf > 0.95 * self.basis_dim,
         }

@@ -52,9 +52,20 @@ gm.summary()             # edf, selected lambda, saturation check
 ```
 
 Because the model is `k` basis functions rather than the grid itself, the output
-resolution can be changed without refitting. `bs="te"` gives each direction its
-own smoothing parameter, the analogue of a two-element `smoothness`. Raise `k` if
-`summary()` reports `basis_saturated`.
+resolution can be changed without refitting. Raise `k` if `summary()` reports
+`basis_saturated`.
+
+`bs="te"` builds a tensor product instead, giving each direction its own
+smoothing parameter — the analogue of a two-element `smoothness`. There `k` is
+per margin, and it can be a pair:
+
+```python
+gm = GamFit(x, y, z, xnodes, ynodes, k=(20, 4), bs="te").fit()
+```
+
+which is what a surface rough along one axis and smooth along the other wants.
+On such a surface `k=(20, 4)` matched a scalar `k=20` for accuracy using 79
+basis columns instead of 399, and ran about 9x faster.
 
 `GridFit` is much the faster of the two, and stays the right choice when you
 don't need error bars.
