@@ -79,3 +79,11 @@ basis columns instead of 399, and ran about 9x faster.
 
 `GridFit` is much the faster of the two, and stays the right choice when you
 don't need error bars.
+
+## License
+
+GPL-3.0-or-later, from 0.2.0 onwards. The sparse solver, the smoothness search
+and `GamFit` all run on [`hea`](https://pypi.org/project/hea), which is
+GPL-3.0-or-later, so the package as a whole has to be. Releases up to 0.1.7
+were BSD 3-Clause and stay that way. The `gridfit` code ported from John
+D'Errico's MATLAB original keeps its BSD 2-Clause terms; see `NOTICE`.

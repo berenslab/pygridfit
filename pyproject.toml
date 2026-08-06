@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -8,6 +8,10 @@ version = "0.2.0"
 description = "Python Port of gridfit (John D'Errico, 2006)"
 authors = []
 requires-python = ">=3.10.0"
+# GPL rather than BSD because `hea` is GPL-3.0-or-later and every fitting path
+# imports it. NOTICE records the BSD-2 terms the ported gridfit code keeps.
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE"]
 dependencies = [
     "hea>=0.1.9",
     "matplotlib>=3.9.4",
@@ -25,8 +29,3 @@ dev = [
     "twine",
     "maturin",
 ]
-
-[tool.setuptools]
-packages = {find = {}}
-include-package-data = true
-
