@@ -47,6 +47,7 @@ class GridFit:
         autoscale: str = "on",
         xscale: float = 1.0,
         yscale: float = 1.0,
+        gamma: float | None = None,
     ) -> None:
         """
         Initialize a GridFit instance with scattered data, grid definitions, and parameters.
@@ -79,11 +80,20 @@ class GridFit:
         xscale, yscale : float, default=1.0
             Manual scaling factors (used in the regularization weighting). Ignored if
             autoscale="on" until after the first pass.
+        gamma : float, optional
+            Only with smoothness="auto": how much the GCV criterion inflates the
+            effective degrees of freedom, which sets the length scale the
+            selection is optimal for. None uses autosmooth's default of 1.2,
+            calibrated to predicting across a gap of a few node spacings. Raise
+            it when the surface has to carry well past its data, where that
+            choice is measurably too rough. Passing it at a fixed smoothness is
+            an error, not a no-op.
 
         Raises
         ------
         ValueError
-            If inputs are invalid (e.g., <3 non-NaN points, non-increasing nodes).
+            If inputs are invalid (e.g., <3 non-NaN points, non-increasing nodes),
+            or if `gamma` is given without smoothness="auto".
         """
 
         # Store parameters
@@ -102,6 +112,7 @@ class GridFit:
             interp=interp,
             regularizer=regularizer,
             solver=solver,
+            gamma=gamma,
         )
 
         self.zgrid: np.ndarray | None = None
@@ -154,7 +165,13 @@ class GridFit:
                     f"smoothness='auto' requires solver='normal', "
                     f"got solver={params['solver']!r}."
                 )
-            smoothness, info = autosmooth.select_smoothness(A, Areg, data["z"])
+            gamma = params["gamma"]
+            smoothness, info = autosmooth.select_smoothness(
+                A,
+                Areg,
+                data["z"],
+                gamma=autosmooth.GAMMA_DEFAULT if gamma is None else gamma,
+            )
             self.edf_ = info["edf"]
         self.smoothness_ = smoothness
 
@@ -203,6 +220,7 @@ class TiledGridFit:
         yscale: float = 1.0,
         tilesize: int = 100,
         overlap: float = 0.2,
+        gamma: float | None = None,
     ) -> None:
         """
         Initialize a TiledGridFit, which subdivides the grid into overlapping tiles.
@@ -234,6 +252,10 @@ class TiledGridFit:
         overlap : float, default=0.2
             Fraction (0 <= overlap < 1) of tile size to overlap.
             For example, 0.2 means 20% of tile dimension is used to blend edges.
+        gamma : float, optional
+            Same as GridFit's, and applied per tile -- each tile runs its own
+            selection, so this sets the criterion they all use rather than
+            forcing them to one smoothness.
         mask : np.ndarray, optional
             A boolean mask of shape (ny, nx). True => this grid location is included,
             False => excluded from the fit. If provided, it will be applied in each tile.
@@ -267,6 +289,7 @@ class TiledGridFit:
             solver=solver,
             tilesize=tilesize,
             overlap=overlap,
+            gamma=gamma,
         )
 
         # Final outputs after calling fit()
@@ -388,6 +411,7 @@ class TiledGridFit:
                         autoscale="off",
                         xscale=subdata["xscale"],
                         yscale=subdata["yscale"],
+                        gamma=subparams["gamma"],
                     ).fit()
 
                     # Bilinear blending via outer product

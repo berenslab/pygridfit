@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pytest
 
@@ -18,6 +20,35 @@ def _sample(n=1500, noise=0.3, seed=0):
 
 def _nodes(res=40):
     return np.linspace(0, 100, res), np.linspace(0, 100, res)
+
+
+def _matrices(n=600, res=25):
+    """A, Areg and z as GridFit.fit builds them, for the bare select_smoothness."""
+    from pygridfit import interpolation, regularizers, utils
+
+    x, y, z = _sample(n=n)
+    xn, yn = _nodes(res=res)
+    _, data = utils.validate_inputs(
+        x=x,
+        y=y,
+        z=z,
+        xnodes=xn,
+        ynodes=yn,
+        smoothness=1.0,
+        maxiter=None,
+        extend="always",
+        autoscale="on",
+        xscale=1.0,
+        yscale=1.0,
+        interp="triangle",
+        regularizer="gradient",
+        solver="normal",
+    )
+    A = interpolation.build_interpolation_matrix(data, method="triangle")
+    Areg = regularizers.build_regularizer_matrix(
+        data, reg_type="gradient", smoothness=1.0
+    )
+    return A, Areg, data["z"]
 
 
 def test_auto_sets_selected_smoothness_and_edf():
@@ -106,64 +137,90 @@ def test_fixed_smoothness_still_reports_itself():
 
 
 def test_select_smoothness_reports_its_work():
-    from pygridfit import interpolation, regularizers, utils
+    A, Areg, z = _matrices()
 
-    x, y, z = _sample(n=600)
-    xn, yn = _nodes(res=25)
-    params, data = utils.validate_inputs(
-        x=x,
-        y=y,
-        z=z,
-        xnodes=xn,
-        ynodes=yn,
-        smoothness=1.0,
-        maxiter=None,
-        extend="always",
-        autoscale="on",
-        xscale=1.0,
-        yscale=1.0,
-        interp="triangle",
-        regularizer="gradient",
-        solver="normal",
-    )
-    A = interpolation.build_interpolation_matrix(data, method="triangle")
-    Areg = regularizers.build_regularizer_matrix(
-        data, reg_type="gradient", smoothness=1.0
-    )
-
-    sm, info = select_smoothness(A, Areg, data["z"])
+    sm, info = select_smoothness(A, Areg, z)
     assert 1e-4 < sm < 1e4
     assert info["factorizations"] == info["iterations"] + 3  # 2 seeds + 1 final
-    assert 0 < info["edf"] < data["z"].size
+    assert 0 < info["edf"] < z.size
+    assert info["at_bound"] is None
 
 
 def test_select_smoothness_rejects_a_bad_bracket():
-    from pygridfit import interpolation, regularizers, utils
-
-    x, y, z = _sample(n=300)
-    xn, yn = _nodes(res=15)
-    _, data = utils.validate_inputs(
-        x=x,
-        y=y,
-        z=z,
-        xnodes=xn,
-        ynodes=yn,
-        smoothness=1.0,
-        maxiter=None,
-        extend="always",
-        autoscale="on",
-        xscale=1.0,
-        yscale=1.0,
-        interp="triangle",
-        regularizer="gradient",
-        solver="normal",
-    )
-    A = interpolation.build_interpolation_matrix(data, method="triangle")
-    Areg = regularizers.build_regularizer_matrix(
-        data, reg_type="gradient", smoothness=1.0
-    )
+    A, Areg, z = _matrices(n=300, res=15)
     with pytest.raises(ValueError, match="bounds"):
-        select_smoothness(A, Areg, data["z"], bounds=(10.0, 1.0))
+        select_smoothness(A, Areg, z, bounds=(10.0, 1.0))
+
+
+@pytest.mark.parametrize(
+    ("bounds", "end"),
+    [((1e3, 1e6), "lower"), ((1e-9, 1e-6), "upper")],
+)
+def test_a_bracket_with_no_minimum_in_it_says_so(bounds, end):
+    """The edge of the search is not a selection, and must not read as one."""
+    A, Areg, z = _matrices()
+
+    with pytest.warns(UserWarning, match="no minimum inside bounds"):
+        sm, info = select_smoothness(A, Areg, z, bounds=bounds)
+
+    assert info["at_bound"] == end
+    # It is the bracket end that came back, not a property of the data: move
+    # the bracket and the answer follows it.
+    edge = bounds[0] if end == "lower" else bounds[1]
+    assert sm == pytest.approx(edge, rel=0.6)
+
+
+def test_an_interior_minimum_warns_about_nothing():
+    A, Areg, z = _matrices()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        select_smoothness(A, Areg, z)
+
+
+def test_gamma_reaches_the_selector_and_smooths_more():
+    """gamma is the one knob on the selection, so it has to be steerable."""
+    x, y, z = _sample(noise=0.5, seed=3)
+    xn, yn = _nodes()
+
+    default = GridFit(x, y, z, xn, yn, smoothness="auto", extend="always").fit()
+    heavy = GridFit(
+        x, y, z, xn, yn, smoothness="auto", extend="always", gamma=3.0
+    ).fit()
+
+    assert heavy.smoothness_ > default.smoothness_
+    assert heavy.edf_ < default.edf_
+    # Explicitly asking for the default must not take a different path.
+    same = GridFit(x, y, z, xn, yn, smoothness="auto", extend="always", gamma=1.2).fit()
+    assert same.smoothness_ == default.smoothness_
+
+
+@pytest.mark.parametrize("smoothness", [1.0, [1.0, 3.0]])
+def test_gamma_at_a_fixed_smoothness_is_an_error_not_a_no_op(smoothness):
+    x, y, z = _sample(n=400)
+    xn, yn = _nodes(res=20)
+    with pytest.raises(ValueError, match="no meaning at a fixed smoothness"):
+        GridFit(x, y, z, xn, yn, smoothness=smoothness, extend="always", gamma=2.0)
+
+
+@pytest.mark.parametrize("gamma", [0.0, -1.0, np.inf, np.nan])
+def test_gamma_must_be_positive_and_finite(gamma):
+    x, y, z = _sample(n=400)
+    xn, yn = _nodes(res=20)
+    with pytest.raises(ValueError, match="gamma must be"):
+        GridFit(x, y, z, xn, yn, smoothness="auto", extend="always", gamma=gamma)
+
+
+def test_tiled_gridfit_forwards_gamma_to_each_tile():
+    x, y, z = _sample(n=2000, seed=5)
+    xn, yn = _nodes(res=40)
+    kw = dict(smoothness="auto", extend="always", tilesize=20, overlap=0.25)
+    default = TiledGridFit(x, y, z, xn, yn, **kw).fit()
+    heavy = TiledGridFit(x, y, z, xn, yn, gamma=4.0, **kw).fit()
+
+    assert np.isfinite(heavy.zgrid).all()
+    # Every tile selected under a heavier criterion, so the blend is smoother.
+    rough = lambda g: np.abs(np.diff(g, axis=1)).mean()  # noqa: E731
+    assert rough(heavy.zgrid) < rough(default.zgrid)
 
 
 def test_tiled_gridfit_accepts_auto():

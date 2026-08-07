@@ -166,6 +166,7 @@ def validate_inputs(
     solver: str,
     tilesize: float | None = None,
     overlap: float | None = None,
+    gamma: float | None = None,
 ) -> tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Preprocess and validate inputs in a style similar to the beginning of gridfit.m.
@@ -194,6 +195,11 @@ def validate_inputs(
         The method for building a regularizer, e.g. 'diffusion','gradient','springs'.
     solver : str
         One of 'lsqr','normal'.
+    gamma : float, optional
+        GCV degrees-of-freedom inflation, forwarded to
+        autosmooth.select_smoothness. Only meaningful when smoothness is
+        'auto'; passing it alongside a numeric smoothness is an error rather
+        than a silent no-op. None means the selector's own default.
 
     Returns
     -------
@@ -213,6 +219,19 @@ def validate_inputs(
     smoothness, extend, interp, regularizer, solver, tilesize, overlap = check_params(
         smoothness, extend, interp, regularizer, solver, tilesize, overlap
     )
+
+    if gamma is not None:
+        # isinstance, not ==: smoothness may be a 2-element array here, and
+        # comparing one of those to a string does not give back a plain bool.
+        if not isinstance(smoothness, str):
+            raise ValueError(
+                f"gamma tunes the smoothness selection and has no meaning at a "
+                f"fixed smoothness={smoothness!r}; pass smoothness='auto' to "
+                f"use it."
+            )
+        if not (gamma > 0) or not np.isfinite(gamma):
+            raise ValueError(f"gamma must be a positive finite number, got {gamma!r}.")
+        gamma = float(gamma)
 
     # Convert x, y, z to flat numpy arrays
     x = np.asarray(x, dtype=float).ravel()
@@ -334,6 +353,7 @@ def validate_inputs(
 
     params = {
         "smoothness": smoothness,
+        "gamma": gamma,
         "maxiter": maxiter,
         "extend": extend,
         "autoscale": autoscale,

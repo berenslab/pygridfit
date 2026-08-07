@@ -27,15 +27,39 @@ trace carries Monte-Carlo error.
 GCV (``gamma = 1``) undersmooths badly whenever the grid carries far more nodes
 than the data has points, which is the normal situation for gridfit; the
 default of 1.2 follows Kim & Gu and costs nothing.
+
+How badly, measured on a real problem in that regime -- two retinal depth
+surfaces, 191,844 nodes against 37,730 points, 5.1 nodes per datum:
+
+* ``gamma = 1`` has no interior minimum at all. The score falls monotonically
+  onto the bottom of the bracket, where the fit interpolates (edf 37,702 of
+  37,730 points) and the answer is whatever ``bounds[0]`` happened to be. It is
+  also not repeatable -- across probe seeds the returned value ranged over four
+  orders of magnitude, because the flat score's argmin is decided by the
+  Monte-Carlo error in the trace rather than by the data.
+* ``gamma = 1.2`` is stable: the same value from every probe count and seed
+  tried, and unmoved by which fifth of the columns was held out.
+
+What it selects is a *scale*. Against held-out columns the choice at 1.2 was
+the optimum for predicting a 25 um gap; predicting across 100-200 um wanted
+roughly 2-5x more smoothing. So raise ``gamma`` when the surface has to carry
+beyond its data -- the value that is best where the data is dense is not the
+value that extrapolates best.
 """
 
+import warnings
 from typing import Any, Dict, Tuple
 
 import numpy as np
 import scipy.sparse
 from hea.sparse import cho_factor
 
-__all__ = ["select_smoothness"]
+__all__ = ["select_smoothness", "GAMMA_DEFAULT"]
+
+#: Kim & Gu's inflation of the effective degrees of freedom. Named rather than
+#: repeated so `GridFit(smoothness="auto")` and a bare `select_smoothness` call
+#: cannot drift apart.
+GAMMA_DEFAULT = 1.2
 
 
 def _lambda_scale(A: scipy.sparse.spmatrix, Areg: scipy.sparse.spmatrix) -> float:
@@ -121,7 +145,7 @@ def select_smoothness(
     z: np.ndarray,
     bounds: Tuple[float, float] = (1e-4, 1e4),
     tol: float = 0.2,
-    gamma: float = 1.2,
+    gamma: float = GAMMA_DEFAULT,
     n_probe: int = 8,
     seed: int = 0,
 ) -> Tuple[float, Dict[str, Any]]:
@@ -142,8 +166,11 @@ def select_smoothness(
         Bracket width to stop at, in log10 units. The GCV curve is flat near its
         minimum, so the default of 0.2 costs nothing in accuracy.
     gamma : float, optional
-        Inflation of the effective degrees of freedom in the GCV denominator.
-        Default 1.2. Values at or below 1.0 risk severe undersmoothing.
+        Inflation of the effective degrees of freedom in the GCV denominator,
+        which is in effect the length scale the fit is asked to predict over.
+        Default 1.2. Values at or below 1.0 risk severe undersmoothing; raise it
+        when the surface has to reach well past its data. See the module
+        docstring for what each end of that range was measured to do.
     n_probe : int, optional
         Hutchinson probe vectors for the trace estimate. Default 8.
     seed : int, optional
@@ -155,7 +182,16 @@ def select_smoothness(
         The selected smoothness.
     info : dict
         ``gcv`` (score at the optimum), ``edf`` (effective degrees of freedom),
-        ``iterations`` and ``factorizations``.
+        ``iterations``, ``factorizations``, and ``at_bound`` -- ``None`` when the
+        minimum is interior, otherwise ``"lower"`` or ``"upper"``.
+
+    Warns
+    -----
+    UserWarning
+        When the search reaches an end of `bounds`. The GCV score was still
+        falling there, so the returned value is the edge of the bracket rather
+        than a minimum: it would move if the bracket did. A run of `gamma` at or
+        below 1.0 in a nodes >> data problem is the usual cause.
     """
     lo, hi = bounds
     if not (0 < lo < hi):
@@ -164,7 +200,13 @@ def select_smoothness(
     scorer = _Scorer(A, Areg, z, n_probe=n_probe, seed=seed, gamma=gamma)
     if scorer.scale == 0.0:
         # A degenerate regularizer means no smoothness has any effect.
-        return 1.0, {"gcv": np.nan, "edf": np.nan, "iterations": 0, "factorizations": 0}
+        return 1.0, {
+            "gcv": np.nan,
+            "edf": np.nan,
+            "iterations": 0,
+            "factorizations": 0,
+            "at_bound": None,
+        }
 
     inv_phi = (np.sqrt(5.0) - 1.0) / 2.0
     a, b = np.log10(lo), np.log10(hi)
@@ -184,11 +226,45 @@ def select_smoothness(
             fd = scorer.score(10.0**d)[0]
         iterations += 1
 
+    # `a` and `b` only ever move inward, so an endpoint still sitting where it
+    # started means every comparison pushed that way -- the score was monotone
+    # across the whole bracket and there is no minimum in it. Reporting that
+    # matters because the returned number looks like a selection either way,
+    # and this one is really just `bounds`.
+    lo_log, hi_log = np.log10(lo), np.log10(hi)
+    at_bound = None
+    if hi_log - lo_log > tol:
+        if a == lo_log:
+            at_bound = "lower"
+        elif b == hi_log:
+            at_bound = "upper"
+
     smoothness = 10.0 ** ((a + b) / 2.0)
     gcv, _, edf = scorer.score(smoothness)
+
+    if at_bound is not None:
+        edge = lo if at_bound == "lower" else hi
+        warnings.warn(
+            f"GCV had no minimum inside bounds={bounds}: the score was still "
+            f"falling at the {at_bound} end, so the returned smoothness "
+            f"{smoothness:.3g} is that end of the bracket and not a selection "
+            f"(it moves with the bracket). edf {edf:.0f} of {scorer.n} data "
+            f"points"
+            + (
+                f". gamma={gamma:g} is too small for this problem -- with "
+                f"{A.shape[1]:,} nodes to {scorer.n:,} points, plain GCV runs "
+                f"to the interpolating fit; try a larger gamma"
+                if at_bound == "lower" and gamma <= 1.0
+                else f". Widen bounds past {edge:g} if that is really wanted"
+            ),
+            UserWarning,
+            stacklevel=2,
+        )
+
     return smoothness, {
         "gcv": gcv,
         "edf": edf,
         "iterations": iterations,
         "factorizations": scorer.n_factorizations,
+        "at_bound": at_bound,
     }
