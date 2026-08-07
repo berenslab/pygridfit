@@ -1,12 +1,12 @@
 """pygridfit/interpolation.py"""
 
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 from scipy.sparse import csr_matrix
 
 
-def build_interpolation_matrix(data: Dict[str, Any], method: str) -> csr_matrix:
+def build_interpolation_matrix(data: dict[str, Any], method: str) -> csr_matrix:
     """
     Construct the interpolation matrix A depending on the chosen method.
 
@@ -40,7 +40,7 @@ def build_interpolation_matrix(data: Dict[str, Any], method: str) -> csr_matrix:
         raise ValueError(f"Unknown interpolation method: {method}")
 
 
-def _build_triangle_matrix(data: Dict[str, Any]) -> csr_matrix:
+def _build_triangle_matrix(data: dict[str, Any]) -> csr_matrix:
     """
     Builds the interpolation matrix A for linear (triangle) interpolation in each grid cell.
 
@@ -90,7 +90,7 @@ def _build_triangle_matrix(data: Dict[str, Any]) -> csr_matrix:
     return A_csr
 
 
-def _build_nearest_matrix(data: Dict[str, Any]) -> csr_matrix:
+def _build_nearest_matrix(data: dict[str, Any]) -> csr_matrix:
     """
     Builds the interpolation matrix A for 'nearest' interpolation in each grid cell,
     replicating the MATLAB snippet:
@@ -140,7 +140,7 @@ def _build_nearest_matrix(data: Dict[str, Any]) -> csr_matrix:
     return A_csr
 
 
-def _build_bilinear_matrix(data: Dict[str, Any]) -> csr_matrix:
+def _build_bilinear_matrix(data: dict[str, Any]) -> csr_matrix:
     """
     Builds the interpolation matrix A for bilinear interpolation in each grid cell,
     replicating the MATLAB snippet:

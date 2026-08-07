@@ -23,7 +23,7 @@ digit, and ``bam`` is never slower.
 
 import warnings
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -72,7 +72,7 @@ class GridSurface:
     xgrid: np.ndarray
     ygrid: np.ndarray
 
-    def confint(self, level: float = 0.95) -> Tuple[np.ndarray, np.ndarray]:
+    def confint(self, level: float = 0.95) -> tuple[np.ndarray, np.ndarray]:
         """Pointwise confidence band, as :meth:`GamFit.confint`."""
         return _confint(self.zgrid, self.se_grid, level)
 
@@ -220,15 +220,15 @@ class GamFit:
         self.discrete = bool(discrete)
         self.gamma = float(gamma)
 
-        self.zgrid: Optional[np.ndarray] = None
-        self.se_grid: Optional[np.ndarray] = None
-        self.xgrid: Optional[np.ndarray] = None
-        self.ygrid: Optional[np.ndarray] = None
+        self.zgrid: np.ndarray | None = None
+        self.se_grid: np.ndarray | None = None
+        self.xgrid: np.ndarray | None = None
+        self.ygrid: np.ndarray | None = None
         self.model: Any = None
-        self.edf: Optional[float] = None
-        self.lam: Optional[np.ndarray] = None
-        self.basis_dim: Optional[int] = None
-        self.smooth_edf: Optional[float] = None
+        self.edf: float | None = None
+        self.lam: np.ndarray | None = None
+        self.basis_dim: int | None = None
+        self.smooth_edf: float | None = None
         self.discrete_fallback = False
 
     def fit(self) -> "GamFit":
@@ -300,7 +300,7 @@ class GamFit:
         self.smooth_edf = float(sum(self.model.edf_by_smooth.values()))
         return self
 
-    def confint(self, level: float = 0.95) -> Tuple[np.ndarray, np.ndarray]:
+    def confint(self, level: float = 0.95) -> tuple[np.ndarray, np.ndarray]:
         """Pointwise confidence band for the fitted surface.
 
         These are the Bayesian intervals mgcv reports, so their nominal level is
@@ -380,7 +380,7 @@ class GamFit:
             _as_nodes(ynodes, self.data["ynodes"], "ynodes"),
         )
 
-    def summary(self) -> Dict[str, Any]:
+    def summary(self) -> dict[str, Any]:
         """Basis size, selected smoothing parameter, edf and fit diagnostics.
 
         Raises

@@ -1,6 +1,6 @@
 """pygridfit/utils.py"""
 
-from typing import Any, Dict, cast
+from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -167,7 +167,7 @@ def validate_inputs(
     tilesize: float | None = None,
     overlap: float | None = None,
     gamma: float | None = None,
-) -> tuple[Dict[str, Any], Dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     Preprocess and validate inputs in a style similar to the beginning of gridfit.m.
     Returns a dictionary of 'prepared' data needed by the solver or next step.
@@ -300,34 +300,35 @@ def validate_inputs(
         side is 'start' or 'end' to indicate which boundary we are checking.
         axis is 'x' or 'y' for error messages.
         """
-        if side == "start":
-            if bound_val < node_array[0]:
-                if extend == "always":
-                    node_array[0] = bound_val
-                elif extend == "warning":
-                    print(
-                        f"[GRIDFIT:extend] {axis}nodes(1) was decreased by "
-                        f"{node_array[0] - bound_val:.6f}, new = {bound_val:.6f}"
-                    )
-                    node_array[0] = bound_val
-                elif extend == "never":
-                    raise ValueError(
-                        f"Some {axis} ({bound_val}) falls below {axis}nodes(1) by {node_array[0] - bound_val:.6f}"
-                    )
-        elif side == "end":
-            if bound_val > node_array[-1]:
-                if extend == "always":
-                    node_array[-1] = bound_val
-                elif extend == "warning":
-                    print(
-                        f"[GRIDFIT:extend] {axis}nodes(end) was increased by "
-                        f"{bound_val - node_array[-1]:.6f}, new = {bound_val:.6f}"
-                    )
-                    node_array[-1] = bound_val
-                elif extend == "never":
-                    raise ValueError(
-                        f"Some {axis} ({bound_val}) falls above {axis}nodes(end) by {bound_val - node_array[-1]:.6f}"
-                    )
+        # The side test and the out-of-bounds test are one condition rather than
+        # nested: with the arms written as an if/elif chain, a "start" call that
+        # is already in bounds falls through to an "end" test that cannot match.
+        if side == "start" and bound_val < node_array[0]:
+            if extend == "always":
+                node_array[0] = bound_val
+            elif extend == "warning":
+                print(
+                    f"[GRIDFIT:extend] {axis}nodes(1) was decreased by "
+                    f"{node_array[0] - bound_val:.6f}, new = {bound_val:.6f}"
+                )
+                node_array[0] = bound_val
+            elif extend == "never":
+                raise ValueError(
+                    f"Some {axis} ({bound_val}) falls below {axis}nodes(1) by {node_array[0] - bound_val:.6f}"
+                )
+        elif side == "end" and bound_val > node_array[-1]:
+            if extend == "always":
+                node_array[-1] = bound_val
+            elif extend == "warning":
+                print(
+                    f"[GRIDFIT:extend] {axis}nodes(end) was increased by "
+                    f"{bound_val - node_array[-1]:.6f}, new = {bound_val:.6f}"
+                )
+                node_array[-1] = bound_val
+            elif extend == "never":
+                raise ValueError(
+                    f"Some {axis} ({bound_val}) falls above {axis}nodes(end) by {bound_val - node_array[-1]:.6f}"
+                )
 
     # Possibly extend boundaries
     maybe_extend(xmin, xnodes_arr, "start", "x")

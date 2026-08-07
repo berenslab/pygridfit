@@ -1,13 +1,13 @@
 """pygridfit/regularizers.py"""
 
-from typing import Any, Dict, Union
+from typing import Any
 
 import numpy as np
 from scipy.sparse import csr_matrix, vstack
 
 
 def build_regularizer_matrix(
-    data: Dict[str, Any], reg_type: str, smoothness: Union[float, np.ndarray]
+    data: dict[str, Any], reg_type: str, smoothness: float | np.ndarray
 ) -> csr_matrix:
     """
     Constructs the specified regularizer matrix for gridfit.
@@ -41,7 +41,7 @@ def build_regularizer_matrix(
 
 
 def _build_gradient_reg(
-    data: Dict[str, Any], smoothness: Union[float, np.ndarray]
+    data: dict[str, Any], smoothness: float | np.ndarray
 ) -> csr_matrix:
     """
     Builds the gradient-based regularizer (two PDE-like stencils),
@@ -171,7 +171,7 @@ def _build_gradient_reg(
 
 
 def _build_diffusion_reg(
-    data: Dict[str, Any], smoothness: Union[float, np.ndarray]
+    data: dict[str, Any], smoothness: float | np.ndarray
 ) -> csr_matrix:
     """
     Thermal diffusion or Laplacian regularizer, replicating
@@ -272,7 +272,7 @@ def _build_diffusion_reg(
 
 
 def _build_springs_reg(
-    data: Dict[str, Any], smoothness: Union[float, np.ndarray]
+    data: dict[str, Any], smoothness: float | np.ndarray
 ) -> csr_matrix:
     """
     Spring-based regularizer: zero-rest-length springs along

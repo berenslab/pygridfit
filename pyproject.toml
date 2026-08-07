@@ -24,9 +24,11 @@ readme = {file = "README.md", content-type = "text/markdown"}
 
 [project.optional-dependencies]
 dev = [
-    # exact, because ruff's formatter is pre-1.0 and its output moves between
-    # releases -- an unpinned ruff reformats the tree on whoever upgrades first
-    "ruff==0.15.7",
+    # exact, because ruff is pre-1.0 and both halves move between releases --
+    # an unpinned ruff reformats the tree, or changes what counts as an error,
+    # on whoever upgrades first. 0.16 widened the default rule set considerably
+    # and this project takes that default, so the pin is what holds it still.
+    "ruff==0.16.2",
     "pytest",
     "twine",
     "maturin",
@@ -46,5 +48,11 @@ line-ending = "lf"
 skip-magic-trailing-comma = false
 
 [tool.ruff.lint]
-# ruff's default rule set, written out. Widening it is a separate decision.
-select = ["E4", "E7", "E9", "F"]
+# No `select`: this project runs ruff's own default rule set, which as of 0.16
+# is a curated selection across pyflakes, bugbear, pyupgrade, simplify, pylint
+# and others rather than the old E4/E7/E9/F. It is not expressible as a short
+# list of prefixes, so pinning the ruff version above is what makes it
+# reproducible -- writing it out is not an option.
+#
+# The one deliberate departure: E731 is no longer on, and the `lambda` bindings
+# in the tests that used to carry `# noqa: E731` now stand unannotated.

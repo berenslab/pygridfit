@@ -1,6 +1,6 @@
 """pygridfit/solvers.py"""
 
-from typing import Any, Dict, Tuple
+from typing import Any
 
 import numpy as np
 import scipy.sparse
@@ -11,12 +11,12 @@ from scipy.sparse.linalg import lsqr
 def solve_system(
     A: scipy.sparse.spmatrix,
     Areg: scipy.sparse.spmatrix,
-    data: Dict[str, Any],
+    data: dict[str, Any],
     smoothness: float | np.ndarray = 1.0,
     solver: str = "normal",
     maxiter: int | None = None,
     tol: float | None = None,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Combine A and Areg with the chosen smoothing, then solve the system
     using either normal equations or LSQR for a least-squares solution.
@@ -92,7 +92,6 @@ def solve_system(
         # Directly solve A_combined x = rhs_combined with lsqr
         # (least-squares solution to rectangular system)
         if tol is None:
-            zvals = zvals
             zrange = abs(zvals.max() - zvals.min()) if zvals.size else 1.0
             tol = zrange * 1e-13
         zgrid_flat, istop = lsqr(

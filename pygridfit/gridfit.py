@@ -434,9 +434,11 @@ class TiledGridFit:
                         # build next tile
                         next_ytind = np.arange(new_start_y, min(new_end_y, ny))
                         # if we are near the boundary, stretch
-                        if next_ytind.size > 0:
-                            if next_ytind[-1] + max(3, overlap_pts) >= ny:
-                                next_ytind = np.arange(next_ytind[0], ny)
+                        if (
+                            next_ytind.size > 0
+                            and next_ytind[-1] + max(3, overlap_pts) >= ny
+                        ):
+                            next_ytind = np.arange(next_ytind[0], ny)
                         ytind = next_ytind
 
             # Move to next tile in x
@@ -451,9 +453,11 @@ class TiledGridFit:
                 else:
                     next_xtind = np.arange(new_start_x, min(new_end_x, nx))
                     # if near boundary, stretch
-                    if next_xtind.size > 0:
-                        if next_xtind[-1] + max(3, overlap_pts) >= nx:
-                            next_xtind = np.arange(next_xtind[0], nx)
+                    if (
+                        next_xtind.size > 0
+                        and next_xtind[-1] + max(3, overlap_pts) >= nx
+                    ):
+                        next_xtind = np.arange(next_xtind[0], nx)
                     xtind = next_xtind
 
         result = np.full_like(z_accum, np.nan, dtype=float)

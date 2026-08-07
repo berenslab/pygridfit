@@ -368,7 +368,7 @@ def test_validate_inputs_accepts_int_and_list_nodes():
     z = np.array([0.0, 1.0, 2.0, 3.0])
 
     results = []
-    for nodes in (np.arange(0, 11, dtype=np.int64), list(range(0, 11))):
+    for nodes in (np.arange(0, 11, dtype=np.int64), list(range(11))):
         _, data = validate_inputs(
             x,
             y,

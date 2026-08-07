@@ -82,7 +82,7 @@ def test_auto_beats_the_default_smoothness():
     auto = GridFit(x, y, z, xn, yn, smoothness="auto", extend="always").fit()
     default = GridFit(x, y, z, xn, yn, smoothness=1.0, extend="always").fit()
 
-    rmse = lambda g: np.sqrt(np.nanmean((g - truth) ** 2))  # noqa: E731
+    rmse = lambda g: np.sqrt(np.nanmean((g - truth) ** 2))
     assert rmse(auto.zgrid) < rmse(default.zgrid)
 
 
@@ -213,13 +213,18 @@ def test_gamma_must_be_positive_and_finite(gamma):
 def test_tiled_gridfit_forwards_gamma_to_each_tile():
     x, y, z = _sample(n=2000, seed=5)
     xn, yn = _nodes(res=40)
-    kw = dict(smoothness="auto", extend="always", tilesize=20, overlap=0.25)
+    kw = {
+        "smoothness": "auto",
+        "extend": "always",
+        "tilesize": 20,
+        "overlap": 0.25,
+    }
     default = TiledGridFit(x, y, z, xn, yn, **kw).fit()
     heavy = TiledGridFit(x, y, z, xn, yn, gamma=4.0, **kw).fit()
 
     assert np.isfinite(heavy.zgrid).all()
     # Every tile selected under a heavier criterion, so the blend is smoother.
-    rough = lambda g: np.abs(np.diff(g, axis=1)).mean()  # noqa: E731
+    rough = lambda g: np.abs(np.diff(g, axis=1)).mean()
     assert rough(heavy.zgrid) < rough(default.zgrid)
 
 

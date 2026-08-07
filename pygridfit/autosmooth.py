@@ -48,13 +48,13 @@ value that extrapolates best.
 """
 
 import warnings
-from typing import Any, Dict, Tuple
+from typing import Any
 
 import numpy as np
 import scipy.sparse
 from hea.sparse import cho_factor
 
-__all__ = ["select_smoothness", "GAMMA_DEFAULT"]
+__all__ = ["GAMMA_DEFAULT", "select_smoothness"]
 
 #: Kim & Gu's inflation of the effective degrees of freedom. Named rather than
 #: repeated so `GridFit(smoothness="auto")` and a bare `select_smoothness` call
@@ -119,7 +119,7 @@ class _Scorer:
         self.factor = cho_factor(self.M)
         self.n_factorizations = 0
 
-    def score(self, smoothness: float) -> Tuple[float, np.ndarray, float]:
+    def score(self, smoothness: float) -> tuple[float, np.ndarray, float]:
         """GCV score, coefficients and effective degrees of freedom at one smoothness."""
         lam = smoothness * self.scale
         self.M.data = self.AtA_d + (lam * lam) * self.RtR_d
@@ -143,12 +143,12 @@ def select_smoothness(
     A: scipy.sparse.spmatrix,
     Areg: scipy.sparse.spmatrix,
     z: np.ndarray,
-    bounds: Tuple[float, float] = (1e-4, 1e4),
+    bounds: tuple[float, float] = (1e-4, 1e4),
     tol: float = 0.2,
     gamma: float = GAMMA_DEFAULT,
     n_probe: int = 8,
     seed: int = 0,
-) -> Tuple[float, Dict[str, Any]]:
+) -> tuple[float, dict[str, Any]]:
     """Find the GCV-optimal smoothness by golden-section search in log10 space.
 
     Parameters
