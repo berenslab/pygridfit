@@ -238,3 +238,62 @@ def test_tiled_gridfit_accepts_auto():
 
     assert til.zgrid.shape == (yn.size, xn.size)
     assert np.isfinite(til.zgrid).all()
+
+
+def test_score_rejects_a_denominator_buried_in_probe_noise():
+    """A positive denominator is not enough: it has to be bigger than its own error.
+
+    Where the fit interpolates, ``edf`` approaches ``n`` and ``n - gamma * edf``
+    becomes a difference of nearly equal numbers, far smaller than the spread of
+    the probes it was built from. The score there is set by which way the probe
+    error happened to fall, so it is not a score at all.
+    """
+    from pygridfit.autosmooth import _Scorer
+
+    A, Areg, z = _matrices(n=200, res=50)  # 2500 nodes to 200 points
+    scorer = _Scorer(A, Areg, z, n_probe=8, seed=0, gamma=1.0)
+
+    gcv, _, edf = scorer.score(1e-4)
+
+    # The naive guard passes -- this is the case that used to slip through.
+    assert scorer.n - scorer.gamma * edf > 0
+    assert gcv == np.inf
+
+
+def test_score_still_scores_when_the_denominator_clears_its_error():
+    """The guard must not fire where the estimate is usable, or nothing selects."""
+    from pygridfit.autosmooth import _Scorer
+
+    A, Areg, z = _matrices()
+    scorer = _Scorer(A, Areg, z, n_probe=8, seed=0, gamma=1.2)
+
+    gcv, beta, edf = scorer.score(1.0)
+
+    assert np.isfinite(gcv) and gcv > 0
+    resid = z - A @ beta
+    denom = scorer.n - scorer.gamma * edf
+    assert gcv == pytest.approx(
+        scorer.n * float(resid @ resid) / (denom * denom), rel=1e-12
+    )
+
+
+def test_selection_is_seed_stable_into_the_interpolating_fit():
+    """A bracket reaching the interpolating fit must not make the answer a coin flip.
+
+    With the bracket floor deep enough that the search evaluates where the fit
+    interpolates, an unguarded score hands that floor a spuriously tiny value
+    whenever the probe error falls one way, and the selection jumps orders of
+    magnitude between seeds.
+    """
+    A, Areg, z = _matrices(n=200, res=50)
+
+    picks = []
+    for seed in range(6):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            sm, _ = select_smoothness(
+                A, Areg, z, gamma=1.0, seed=seed, bounds=(1e-6, 1e-1)
+            )
+        picks.append(sm)
+
+    assert max(picks) / min(picks) < 1.05

@@ -92,12 +92,23 @@ class _Scorer:
         # beta and every trace probe ride in one multi-column solve
         sol = self.factor.solve(np.column_stack([self.Atz, self.AtAU]))
         beta = sol[:, 0]
-        edf = float(np.mean(np.sum(self.U * sol[:, 1:], axis=0)))
+        traces = np.sum(self.U * sol[:, 1:], axis=0)
+        edf = float(np.mean(traces))
+        # Standard error of the trace estimate. One probe carries no spread, so
+        # the guard below falls back to rejecting a non-positive denominator.
+        se = (
+            float(np.std(traces, ddof=1) / np.sqrt(traces.size))
+            if traces.size > 1
+            else 0.0
+        )
 
         resid = self.z - self.A @ beta
         rss = float(resid @ resid)
         denom = self.n - self.gamma * edf
-        if denom <= 0.0:
+        # Where the fit interpolates, edf approaches n and the denominator is a
+        # difference of nearly equal numbers. Within the probe standard error it
+        # carries no signal, so the score is not set by the data.
+        if denom <= self.gamma * se:
             return np.inf, beta, edf
         return self.n * rss / (denom * denom), beta, edf
 
