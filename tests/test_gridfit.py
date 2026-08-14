@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pytest
 import scipy.io
@@ -193,3 +195,65 @@ def test_tiled_gridfit_supports_zero_overlap():
     )
 
     assert np.allclose(tiled, baseline)
+
+
+def test_lsqr_warns_only_when_it_fails_to_converge(capsys):
+    """istop is a termination reason, not a failure flag.
+
+    scipy's istop 1 and 4 are convergence ("Ax - b is small enough..."), and 7
+    is the iteration limit. Reading 1 as a failure warns on every successful
+    solve and leaves the real one silent.
+    """
+    kwargs = {
+        "xnodes": _synth_xnodes,
+        "ynodes": _synth_ynodes,
+        "smoothness": 1,
+        "interp": "triangle",
+        "regularizer": "gradient",
+        "extend": "never",
+        "solver": "lsqr",
+    }
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        GridFit(_synth_x, _synth_y, _synth_z, **kwargs).fit()
+    assert capsys.readouterr().out == ""
+
+    with pytest.warns(UserWarning, match="iteration limit"):
+        GridFit(_synth_x, _synth_y, _synth_z, maxiter=2, **kwargs).fit()
+
+
+def test_lsqr_does_not_report_a_converged_solve_as_a_failure(capsys):
+    """scipy's istop 1 is "Ax - b is small enough", i.e. success.
+
+    Unreachable through GridFit, which derives a tight tol, but a direct
+    solve_system caller can pass one loose enough to stop there.
+    """
+    from pygridfit import interpolation, regularizers, utils
+    from pygridfit.solvers import solve_system
+
+    _, data = utils.validate_inputs(
+        x=_synth_x,
+        y=_synth_y,
+        z=_synth_z,
+        xnodes=_synth_xnodes,
+        ynodes=_synth_ynodes,
+        smoothness=1.0,
+        maxiter=None,
+        extend="never",
+        autoscale="on",
+        xscale=1.0,
+        yscale=1.0,
+        interp="triangle",
+        regularizer="gradient",
+        solver="lsqr",
+    )
+    A = interpolation.build_interpolation_matrix(data, method="triangle")
+    Areg = regularizers.build_regularizer_matrix(
+        data, reg_type="gradient", smoothness=1.0
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        solve_system(A, Areg, data, smoothness=1.0, solver="lsqr", tol=0.1)
+    assert capsys.readouterr().out == ""

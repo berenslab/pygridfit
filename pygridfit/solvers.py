@@ -1,5 +1,6 @@
 """pygridfit/solvers.py"""
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -38,7 +39,9 @@ def solve_system(
           - Smoothing parameter. Default is 1.0.
     solver : {'normal', 'lsqr'}, optional
         Which solver to use. 'normal' solves normal equations (A^T A)x = A^T b;
-        'lsqr' calls scipy.sparse.linalg.lsqr for an iterative least-squares solver.
+        'lsqr' calls scipy.sparse.linalg.lsqr for an iterative least-squares
+        solver. lsqr stops on tests relative to estimates it builds as it runs,
+        so a converged result can still differ from the 'normal' solution.
     maxiter : int, optional
         Maximum number of iterations for lsqr. If None, lsqr uses its default.
     tol : float, optional
@@ -94,15 +97,25 @@ def solve_system(
         if tol is None:
             zrange = abs(zvals.max() - zvals.min()) if zvals.size else 1.0
             tol = zrange * 1e-13
-        zgrid_flat, istop = lsqr(
+        zgrid_flat, istop, itn = lsqr(
             A_combined, rhs_combined, atol=tol, btol=tol, iter_lim=maxiter
-        )[:2]
-        if istop == 1:
-            print(f"[lsqr warning] Reached maxiter={maxiter} without convergence.")
-        elif istop == 3:
-            print("[lsqr warning] LSQR stagnated without apparent convergence.")
-        elif istop == 4:
-            print("[lsqr warning] Scalar quantities in LSQR got too large or small.")
+        )[:3]
+        # istop 0-2 and 4-5 are convergence, 3 and 6 are conditioning limits,
+        # and 7 is the iteration limit.
+        if istop == 7:
+            warnings.warn(
+                f"lsqr hit its iteration limit at {itn} iterations without "
+                f"reaching atol=btol={tol:g}; the result is not converged.",
+                UserWarning,
+                stacklevel=2,
+            )
+        elif istop in (3, 6):
+            warnings.warn(
+                f"lsqr stopped after {itn} iterations because the estimated "
+                f"condition number exceeded its limit (istop={istop}).",
+                UserWarning,
+                stacklevel=2,
+            )
 
     else:
         raise ValueError(f"Unknown solver '{solver}'. Choose from ['normal','lsqr'].")
