@@ -15,10 +15,8 @@ Three consequences follow:
 
 The fit is delegated to ``hea``, a port of mgcv. Two fitters are available and
 they define the same model, differing only in algorithm: ``bam`` (the default)
-builds the QR factor in chunks and never materializes the full design matrix,
-which is what makes it usable on large samples; ``gam`` is the direct fitter and
-is kept as a reference path. On an additive Gaussian fit the two agree to the
-digit, and ``bam`` is never slower.
+builds the QR factor in chunks and never materializes the full design matrix;
+``gam`` is the direct fitter and is kept as a reference path.
 """
 
 import warnings

@@ -3,16 +3,13 @@
 Choose gridfit's smoothness parameter from the data by generalized
 cross-validation, instead of requiring the caller to guess it.
 
-The search is cheap because of the shape of the problem. gridfit's normal
-equations are
+gridfit's normal equations are
 
     M(lambda) = A'A + lambda^2 * Areg'Areg
 
-so the smoothness moves only the *values* of M, never its sparsity pattern.
-One symbolic Cholesky analysis therefore serves every candidate, and each
-candidate costs a numeric refactorization plus one solve -- roughly a third of
-a from-scratch fit. The whole search lands at a handful of times the cost of a
-single fixed-smoothness fit.
+so the smoothness moves only the values of M, never its sparsity pattern. One
+symbolic Cholesky analysis serves every candidate, and each candidate costs a
+numeric refactorization plus one solve.
 
 The GCV score is
 
@@ -20,31 +17,13 @@ The GCV score is
 
 with ``tr(H) = tr(M^-1 A'A)`` estimated by Hutchinson probes. The probe vectors
 are drawn once and reused at every lambda, so the estimated score is a smooth
-function of lambda and its minimiser is stable even though each individual
-trace carries Monte-Carlo error.
+function of lambda.
 
-``gamma`` inflates the effective degrees of freedom in the denominator. Plain
-GCV (``gamma = 1``) undersmooths badly whenever the grid carries far more nodes
-than the data has points, which is the normal situation for gridfit; the
-default of 1.2 follows Kim & Gu and costs nothing.
-
-How badly, measured on a real problem in that regime -- two retinal depth
-surfaces, 191,844 nodes against 37,730 points, 5.1 nodes per datum:
-
-* ``gamma = 1`` has no interior minimum at all. The score falls monotonically
-  onto the bottom of the bracket, where the fit interpolates (edf 37,702 of
-  37,730 points) and the answer is whatever ``bounds[0]`` happened to be. It is
-  also not repeatable -- across probe seeds the returned value ranged over four
-  orders of magnitude, because the flat score's argmin is decided by the
-  Monte-Carlo error in the trace rather than by the data.
-* ``gamma = 1.2`` is stable: the same value from every probe count and seed
-  tried, and unmoved by which fifth of the columns was held out.
-
-What it selects is a *scale*. Against held-out columns the choice at 1.2 was
-the optimum for predicting a 25 um gap; predicting across 100-200 um wanted
-roughly 2-5x more smoothing. So raise ``gamma`` when the surface has to carry
-beyond its data -- the value that is best where the data is dense is not the
-value that extrapolates best.
+``gamma`` inflates the effective degrees of freedom in the denominator; the
+default of 1.2 follows Kim & Gu. Where the fit interpolates, ``tr(H)``
+approaches ``n`` and the denominator at ``gamma = 1`` approaches zero, so the
+score there is set by the probe error rather than by the data. Larger ``gamma``
+holds the denominator away from zero and smooths more.
 """
 
 import warnings
@@ -52,13 +31,12 @@ from typing import Any
 
 import numpy as np
 import scipy.sparse
-from hea.sparse import cho_factor
+from hea.sparse import PatternPlan, cho_factor
 
 __all__ = ["GAMMA_DEFAULT", "select_smoothness"]
 
-#: Kim & Gu's inflation of the effective degrees of freedom. Named rather than
-#: repeated so `GridFit(smoothness="auto")` and a bare `select_smoothness` call
-#: cannot drift apart.
+#: Kim & Gu's inflation of the effective degrees of freedom, shared by
+#: `GridFit(smoothness="auto")` and `select_smoothness`.
 GAMMA_DEFAULT = 1.2
 
 
@@ -69,21 +47,6 @@ def _lambda_scale(A: scipy.sparse.spmatrix, Areg: scipy.sparse.spmatrix) -> floa
     if NR == 0.0 or NA == 0.0 or not np.isfinite(NR) or not np.isfinite(NA):
         return 0.0
     return NA / NR
-
-
-def _linear_index(M: scipy.sparse.csc_matrix) -> np.ndarray:
-    """``col * nrow + row`` for every stored entry, ascending."""
-    cols = np.repeat(np.arange(M.shape[1], dtype=np.int64), np.diff(M.indptr))
-    return M.indices.astype(np.int64) + M.shape[0] * cols
-
-
-def _scatter(B: scipy.sparse.spmatrix, nnz: int, lin_pattern: np.ndarray) -> np.ndarray:
-    """``B``'s values laid out on the shared pattern, zero in the slots it lacks."""
-    B = B.tocsc()
-    B.sort_indices()
-    out = np.zeros(nnz, dtype=float)
-    out[np.searchsorted(lin_pattern, _linear_index(B))] = B.data
-    return out
 
 
 class _Scorer:
@@ -106,15 +69,15 @@ class _Scorer:
         self.U = rng.integers(0, 2, size=(p, n_probe)).astype(float) * 2.0 - 1.0
         self.AtAU = AtA @ self.U
 
-        # Both operands on one shared pattern, so stepping lambda is a vector op
-        # on .data rather than a fresh sparse add. scipy prunes explicit zeros,
-        # so the union has to come from |AtA| + |RtR|, where nothing can cancel.
-        pattern = (abs(AtA) + abs(RtR)).tocsc()
-        pattern.sort_indices()
-        lin = _linear_index(pattern)
-        self.M = pattern.copy()
-        self.AtA_d = _scatter(AtA, pattern.nnz, lin)
-        self.RtR_d = _scatter(RtR, pattern.nnz, lin)
+        # Both operands on one shared pattern, so stepping lambda writes .data
+        # instead of rebuilding M. The pattern must come from PatternPlan and
+        # not from AtA + RtR, which prunes entries that cancel. M is
+        # materialized at lambda = 1 rather than at zeros because cho_factor
+        # requires a positive definite input.
+        plan = PatternPlan.union(AtA, RtR)
+        self.AtA_d = plan.scatter(AtA)
+        self.RtR_d = plan.scatter(RtR)
+        self.M = plan.materialize(self.AtA_d + self.RtR_d)
 
         self.factor = cho_factor(self.M)
         self.n_factorizations = 0
@@ -163,14 +126,11 @@ def select_smoothness(
     bounds : tuple of float, optional
         Smoothness search bracket. Default (1e-4, 1e4).
     tol : float, optional
-        Bracket width to stop at, in log10 units. The GCV curve is flat near its
-        minimum, so the default of 0.2 costs nothing in accuracy.
+        Bracket width to stop at, in log10 units. Default 0.2.
     gamma : float, optional
-        Inflation of the effective degrees of freedom in the GCV denominator,
-        which is in effect the length scale the fit is asked to predict over.
-        Default 1.2. Values at or below 1.0 risk severe undersmoothing; raise it
-        when the surface has to reach well past its data. See the module
-        docstring for what each end of that range was measured to do.
+        Inflation of the effective degrees of freedom in the GCV denominator.
+        Default 1.2. Larger values smooth more; values at or below 1.0 leave
+        the denominator near zero where the fit interpolates.
     n_probe : int, optional
         Hutchinson probe vectors for the trace estimate. Default 8.
     seed : int, optional
@@ -188,10 +148,8 @@ def select_smoothness(
     Warns
     -----
     UserWarning
-        When the search reaches an end of `bounds`. The GCV score was still
-        falling there, so the returned value is the edge of the bracket rather
-        than a minimum: it would move if the bracket did. A run of `gamma` at or
-        below 1.0 in a nodes >> data problem is the usual cause.
+        When the search reaches an end of `bounds`. The returned value is that
+        edge rather than a minimum, and moves with the bracket.
     """
     lo, hi = bounds
     if not (0 < lo < hi):
@@ -227,10 +185,8 @@ def select_smoothness(
         iterations += 1
 
     # `a` and `b` only ever move inward, so an endpoint still sitting where it
-    # started means every comparison pushed that way -- the score was monotone
-    # across the whole bracket and there is no minimum in it. Reporting that
-    # matters because the returned number looks like a selection either way,
-    # and this one is really just `bounds`.
+    # started means the score was monotone across the whole bracket and there
+    # is no minimum in it.
     lo_log, hi_log = np.log10(lo), np.log10(hi)
     at_bound = None
     if hi_log - lo_log > tol:
@@ -251,9 +207,9 @@ def select_smoothness(
             f"(it moves with the bracket). edf {edf:.0f} of {scorer.n} data "
             f"points"
             + (
-                f". gamma={gamma:g} is too small for this problem -- with "
-                f"{A.shape[1]:,} nodes to {scorer.n:,} points, plain GCV runs "
-                f"to the interpolating fit; try a larger gamma"
+                f". At gamma={gamma:g} the denominator approaches zero where "
+                f"the fit interpolates, so the score there is set by probe "
+                f"error; try a larger gamma"
                 if at_bound == "lower" and gamma <= 1.0
                 else f". Widen bounds past {edge:g} if that is really wanted"
             ),

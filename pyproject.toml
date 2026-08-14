@@ -13,7 +13,7 @@ requires-python = ">=3.10.0"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
-    "hea>=0.1.9",
+    "hea>=0.1.10",
     "matplotlib>=3.9.4",
     "numpy>=2.0.2",
     "pytest>=8.3.5",
