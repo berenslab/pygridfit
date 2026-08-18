@@ -17,13 +17,18 @@ The GCV score is
 
 with ``tr(H) = tr(M^-1 A'A)`` estimated by Hutchinson probes. The probe vectors
 are drawn once and reused at every lambda, so the estimated score is a smooth
-function of lambda.
+function of lambda. ``exact_edf`` replaces the probes with a selected inverse
+of M, which is exact and costs orders of magnitude more per candidate.
 
 ``gamma`` inflates the effective degrees of freedom in the denominator; the
 default of 1.2 follows Kim & Gu. Where the fit interpolates, ``tr(H)``
-approaches ``n`` and the denominator at ``gamma = 1`` approaches zero, so the
-score there is set by the probe error rather than by the data. Larger ``gamma``
-holds the denominator away from zero and smooths more.
+approaches ``n`` and the denominator at ``gamma = 1`` approaches zero. Under
+the probes the score there is set by their error rather than by the data. An
+exact trace restores it over the default bracket, since RSS vanishes as the
+square of the denominator and the ratio tends to a finite plateau; ``n - edf``
+is still a cancellation in floating point, so far enough below the bracket the
+plateau breaks whatever the trace. Larger ``gamma`` holds the denominator away
+from zero and smooths more.
 """
 
 import warnings
@@ -52,11 +57,21 @@ def _lambda_scale(A: scipy.sparse.spmatrix, Areg: scipy.sparse.spmatrix) -> floa
 class _Scorer:
     """Holds everything independent of lambda so each candidate is one refactorize."""
 
-    def __init__(self, A, Areg, z, n_probe: int, seed: int, gamma: float):
+    def __init__(
+        self,
+        A,
+        Areg,
+        z,
+        n_probe: int,
+        seed: int,
+        gamma: float,
+        exact_edf: bool = False,
+    ):
         self.A = A.tocsr()
         self.z = np.asarray(z, dtype=float)
         self.n = self.A.shape[0]
         self.gamma = float(gamma)
+        self.exact_edf = bool(exact_edf)
         self.scale = _lambda_scale(A, Areg)
 
         AtA = (self.A.T @ self.A).tocsc()
@@ -64,10 +79,14 @@ class _Scorer:
         self.AtA = AtA
         self.Atz = self.A.T @ self.z
 
-        rng = np.random.default_rng(seed)
-        p = self.A.shape[1]
-        self.U = rng.integers(0, 2, size=(p, n_probe)).astype(float) * 2.0 - 1.0
-        self.AtAU = AtA @ self.U
+        if self.exact_edf:
+            self.U = None
+            self.AtAU = None
+        else:
+            rng = np.random.default_rng(seed)
+            p = self.A.shape[1]
+            self.U = rng.integers(0, 2, size=(p, n_probe)).astype(float) * 2.0 - 1.0
+            self.AtAU = AtA @ self.U
 
         # Both operands on one shared pattern, so stepping lambda writes .data
         # instead of rebuilding M. The pattern must come from PatternPlan and
@@ -89,18 +108,28 @@ class _Scorer:
         self.factor.factorize(self.M)
         self.n_factorizations += 1
 
-        # beta and every trace probe ride in one multi-column solve
-        sol = self.factor.solve(np.column_stack([self.Atz, self.AtAU]))
-        beta = sol[:, 0]
-        traces = np.sum(self.U * sol[:, 1:], axis=0)
-        edf = float(np.mean(traces))
-        # Standard error of the trace estimate. One probe carries no spread, so
-        # the guard below falls back to rejecting a non-positive denominator.
-        se = (
-            float(np.std(traces, ddof=1) / np.sqrt(traces.size))
-            if traces.size > 1
-            else 0.0
-        )
+        if self.exact_edf:
+            # tr(M^-1 A'A) reads M^-1 only where A'A has entries, and A'A is a
+            # summand of M, so the selected inverse covers all of them.
+            beta = self.factor.solve(self.Atz)
+            edf = float(self.factor.selected_inverse().multiply(self.AtA).sum())
+            # An exact trace has no spread, so the guard below reduces to
+            # rejecting a non-positive denominator.
+            se = 0.0
+        else:
+            # beta and every trace probe ride in one multi-column solve
+            sol = self.factor.solve(np.column_stack([self.Atz, self.AtAU]))
+            beta = sol[:, 0]
+            traces = np.sum(self.U * sol[:, 1:], axis=0)
+            edf = float(np.mean(traces))
+            # Standard error of the trace estimate. One probe carries no spread,
+            # so the guard below falls back to rejecting a non-positive
+            # denominator.
+            se = (
+                float(np.std(traces, ddof=1) / np.sqrt(traces.size))
+                if traces.size > 1
+                else 0.0
+            )
 
         resid = self.z - self.A @ beta
         rss = float(resid @ resid)
@@ -122,6 +151,7 @@ def select_smoothness(
     gamma: float = GAMMA_DEFAULT,
     n_probe: int = 8,
     seed: int = 0,
+    exact_edf: bool = False,
 ) -> tuple[float, dict[str, Any]]:
     """Find the GCV-optimal smoothness by golden-section search in log10 space.
 
@@ -143,9 +173,22 @@ def select_smoothness(
         Default 1.2. Larger values smooth more; values at or below 1.0 leave
         the denominator near zero where the fit interpolates.
     n_probe : int, optional
-        Hutchinson probe vectors for the trace estimate. Default 8.
+        Hutchinson probe vectors for the trace estimate. Default 8. Ignored
+        when `exact_edf` is True.
     seed : int, optional
-        Seed for the probe vectors. Default 0.
+        Seed for the probe vectors. Default 0. Ignored when `exact_edf` is
+        True.
+    exact_edf : bool, optional
+        Take the effective degrees of freedom from a selected inverse of M
+        instead of from Hutchinson probes. Default False. The result no longer
+        depends on `seed` or `n_probe`, and `gamma` at or below 1.0 becomes
+        usable over the default `bounds`. It does not make an arbitrarily low
+        `bounds[0]` safe there: the denominator `n - edf` still cancels, and
+        once it falls below roughly `sqrt(eps) * n` the computed value carries
+        no digits and the score at that end is meaningless again. Every
+        candidate costs a full sweep over the Cholesky factor rather than one
+        extra multi-column solve, which is orders of magnitude more work per
+        candidate and grows with the node count.
 
     Returns
     -------
@@ -166,7 +209,9 @@ def select_smoothness(
     if not (0 < lo < hi):
         raise ValueError(f"bounds must satisfy 0 < lo < hi, got {bounds}")
 
-    scorer = _Scorer(A, Areg, z, n_probe=n_probe, seed=seed, gamma=gamma)
+    scorer = _Scorer(
+        A, Areg, z, n_probe=n_probe, seed=seed, gamma=gamma, exact_edf=exact_edf
+    )
     if scorer.scale == 0.0:
         # A degenerate regularizer means no smoothness has any effect.
         return 1.0, {
@@ -220,8 +265,8 @@ def select_smoothness(
             + (
                 f". At gamma={gamma:g} the denominator approaches zero where "
                 f"the fit interpolates, so the score there is set by probe "
-                f"error; try a larger gamma"
-                if at_bound == "lower" and gamma <= 1.0
+                f"error; try a larger gamma, or exact_edf=True"
+                if at_bound == "lower" and gamma <= 1.0 and not exact_edf
                 else f". Widen bounds past {edge:g} if that is really wanted"
             ),
             UserWarning,

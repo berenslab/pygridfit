@@ -29,6 +29,16 @@ class GridFit:
         X-coordinates of the grid, same shape as zgrid.
     ygrid : np.ndarray
         Y-coordinates of the grid, same shape as zgrid.
+    se_grid : np.ndarray or None
+        Standard error of the fitted surface, same shape as zgrid. None unless
+        the fit was asked for it with `se=True`.
+    smoothness_ : float or np.ndarray or None
+        The smoothness the fit actually used, which differs from the
+        `smoothness` argument only when that was "auto".
+    edf_ : float or None
+        Effective degrees of freedom. None unless `smoothness="auto"` or
+        `se=True` produced one; exact under `se=True` or `exact_edf=True`, and
+        a Hutchinson estimate otherwise.
     """
 
     def __init__(
@@ -48,6 +58,8 @@ class GridFit:
         xscale: float = 1.0,
         yscale: float = 1.0,
         gamma: float | None = None,
+        exact_edf: bool = False,
+        se: bool = False,
     ) -> None:
         """
         Initialize a GridFit instance with scattered data, grid definitions, and parameters.
@@ -88,12 +100,28 @@ class GridFit:
             it when the surface has to carry well past its data, where that
             choice is measurably too rough. Passing it at a fixed smoothness is
             an error, not a no-op.
+        exact_edf : bool, default=False
+            Only with smoothness="auto": take the effective degrees of freedom
+            in the GCV score from a selected inverse instead of from Hutchinson
+            probes. The selection then no longer moves with the probe seed, and
+            `gamma` at or below 1.0 becomes usable over the selector's default
+            bounds. Every candidate costs a full sweep over the Cholesky factor,
+            which is orders of magnitude more than the refactorization it
+            accompanies, so the search goes from seconds to minutes on a large
+            grid. Passing it at a fixed smoothness is an error, not a no-op.
+        se : bool, default=False
+            Also compute the pointwise standard error of the fitted surface into
+            `se_grid`, and an exact `edf_`, from a selected inverse of the
+            penalized normal-equation matrix. Requires solver="normal". Costs
+            one such sweep for the whole fit -- orders of magnitude more than
+            the fit itself, and growing with the node count.
 
         Raises
         ------
         ValueError
             If inputs are invalid (e.g., <3 non-NaN points, non-increasing nodes),
-            or if `gamma` is given without smoothness="auto".
+            if `gamma` or `exact_edf` is given without smoothness="auto", or if
+            `se=True` is combined with a solver other than "normal".
         """
 
         # Store parameters
@@ -113,11 +141,14 @@ class GridFit:
             regularizer=regularizer,
             solver=solver,
             gamma=gamma,
+            exact_edf=exact_edf,
+            se=se,
         )
 
         self.zgrid: np.ndarray | None = None
         self.xgrid: np.ndarray | None = None
         self.ygrid: np.ndarray | None = None
+        self.se_grid: np.ndarray | None = None
         self.smoothness_: float | np.ndarray | None = None
         self.edf_: float | None = None
 
@@ -130,7 +161,8 @@ class GridFit:
         access the resulting fitted surface via `self.zgrid`, along with coordinate
         grids `self.xgrid` and `self.ygrid`. `self.smoothness_` holds the smoothness
         actually used, which differs from the `smoothness` argument only when that
-        was "auto".
+        was "auto". Under `se=True` the standard errors are in `self.se_grid` and
+        `self.edf_` is exact.
 
         Raises
         ------
@@ -171,19 +203,31 @@ class GridFit:
                 Areg,
                 data["z"],
                 gamma=autosmooth.GAMMA_DEFAULT if gamma is None else gamma,
+                exact_edf=params["exact_edf"],
             )
             self.edf_ = info["edf"]
         self.smoothness_ = smoothness
 
         # 5) combine and solve ( solver.* )
-        self.zgrid, self.xgrid, self.ygrid = solvers.solve_system(
-            A,
-            Areg,
-            data,
-            solver=params["solver"],
-            smoothness=smoothness,
-            maxiter=params["maxiter"],
-        )
+        if params["se"]:
+            # The selected inverse carries an exact edf out of the same sweep,
+            # so it replaces whatever the selection left in edf_.
+            (
+                self.zgrid,
+                self.xgrid,
+                self.ygrid,
+                self.se_grid,
+                self.edf_,
+            ) = solvers.solve_system_se(A, Areg, data, smoothness=smoothness)
+        else:
+            self.zgrid, self.xgrid, self.ygrid = solvers.solve_system(
+                A,
+                Areg,
+                data,
+                solver=params["solver"],
+                smoothness=smoothness,
+                maxiter=params["maxiter"],
+            )
 
         return self
 

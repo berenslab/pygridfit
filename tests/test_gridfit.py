@@ -257,3 +257,123 @@ def test_lsqr_does_not_report_a_converged_solve_as_a_failure(capsys):
         warnings.simplefilter("error")
         solve_system(A, Areg, data, smoothness=1.0, solver="lsqr", tol=0.1)
     assert capsys.readouterr().out == ""
+
+
+def test_se_is_absent_unless_asked_for():
+    gf = GridFit(
+        _synth_x, _synth_y, _synth_z, _synth_xnodes, _synth_ynodes, smoothness=1
+    ).fit()
+    assert gf.se_grid is None and gf.edf_ is None
+
+
+def test_se_leaves_the_surface_untouched():
+    """Standard errors ride along with the fit; they must not perturb it."""
+    kwargs = {
+        "xnodes": _synth_xnodes,
+        "ynodes": _synth_ynodes,
+        "smoothness": 1,
+        "extend": "never",
+    }
+    plain = GridFit(_synth_x, _synth_y, _synth_z, **kwargs).fit()
+    withse = GridFit(_synth_x, _synth_y, _synth_z, se=True, **kwargs).fit()
+
+    np.testing.assert_array_equal(plain.zgrid, withse.zgrid)
+    assert withse.se_grid.shape == withse.zgrid.shape
+    assert np.isfinite(withse.se_grid).all() and (withse.se_grid > 0).all()
+
+
+def test_se_and_edf_match_a_dense_inverse():
+    """se = sigma * sqrt(diag(M^-1)) and edf = tr(M^-1 A'A), both from one sweep."""
+    import scipy.sparse as sp
+
+    from pygridfit import interpolation, regularizers, utils
+
+    smoothness = 2.0
+    _, data = utils.validate_inputs(
+        x=_synth_x,
+        y=_synth_y,
+        z=_synth_z,
+        xnodes=_synth_xnodes,
+        ynodes=_synth_ynodes,
+        smoothness=smoothness,
+        maxiter=None,
+        extend="never",
+        autoscale="on",
+        xscale=1.0,
+        yscale=1.0,
+        interp="triangle",
+        regularizer="gradient",
+        solver="normal",
+    )
+    A = interpolation.build_interpolation_matrix(data, method="triangle")
+    Areg = regularizers.build_regularizer_matrix(
+        data, reg_type="gradient", smoothness=1.0
+    )
+    NA = float(np.asarray(np.abs(A).sum(axis=0)).max())
+    NR = float(np.asarray(np.abs(Areg).sum(axis=0)).max())
+    combined = sp.vstack([A, Areg * (smoothness * NA / NR)])
+    Minv = np.linalg.inv(np.asarray((combined.T @ combined).todense()))
+
+    gf = GridFit(
+        _synth_x,
+        _synth_y,
+        _synth_z,
+        _synth_xnodes,
+        _synth_ynodes,
+        smoothness=smoothness,
+        extend="never",
+        se=True,
+    ).fit()
+
+    edf = float(np.trace(Minv @ np.asarray((A.T @ A).todense())))
+    assert gf.edf_ == pytest.approx(edf, rel=1e-10)
+
+    resid = data["z"] - A @ gf.zgrid.ravel(order="F")
+    sigma = np.sqrt(float(resid @ resid) / (A.shape[0] - edf))
+    se = (sigma * np.sqrt(np.diag(Minv))).reshape(gf.zgrid.shape, order="F")
+    np.testing.assert_allclose(gf.se_grid, se, rtol=1e-10)
+
+
+def test_se_requires_the_normal_solver():
+    """lsqr never forms the factor the standard errors are read out of."""
+    with pytest.raises(ValueError, match="requires solver='normal'"):
+        GridFit(
+            _synth_x,
+            _synth_y,
+            _synth_z,
+            _synth_xnodes,
+            _synth_ynodes,
+            smoothness=1,
+            solver="lsqr",
+            se=True,
+        )
+
+
+def test_se_is_undefined_without_residual_degrees_of_freedom():
+    """An interpolating fit leaves nothing to estimate sigma from.
+
+    One datum per node under bilinear interpolation makes A a permutation, so
+    at a vanishing regularizer weight edf reaches n and n - edf underflows to
+    zero.
+    """
+    xn = np.linspace(0.0, 9.0, 10)
+    yn = np.linspace(0.0, 7.0, 8)
+    gx, gy = np.meshgrid(xn, yn, indexing="xy")
+
+    gf = GridFit(
+        gx.ravel(),
+        gy.ravel(),
+        np.arange(gx.size, dtype=float),
+        xn,
+        yn,
+        smoothness=1e-9,
+        interp="bilinear",
+        extend="never",
+        se=True,
+    )
+    with pytest.warns(UserWarning, match="no residual degrees of freedom"):
+        gf.fit()
+
+    assert gf.edf_ == pytest.approx(gx.size)
+    assert np.isnan(gf.se_grid).all()
+    assert np.isfinite(gf.zgrid).all()

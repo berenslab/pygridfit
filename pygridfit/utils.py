@@ -167,6 +167,8 @@ def validate_inputs(
     tilesize: float | None = None,
     overlap: float | None = None,
     gamma: float | None = None,
+    exact_edf: bool = False,
+    se: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     Preprocess and validate inputs in a style similar to the beginning of gridfit.m.
@@ -200,6 +202,12 @@ def validate_inputs(
         autosmooth.select_smoothness. Only meaningful when smoothness is
         'auto'; passing it alongside a numeric smoothness is an error rather
         than a silent no-op. None means the selector's own default.
+    exact_edf : bool, default=False
+        Exact rather than probe-estimated degrees of freedom in the smoothness
+        selection. Only meaningful when smoothness is 'auto'; passing True
+        alongside a numeric smoothness is an error rather than a silent no-op.
+    se : bool, default=False
+        Whether to also compute standard errors. Requires solver='normal'.
 
     Returns
     -------
@@ -232,6 +240,19 @@ def validate_inputs(
         if not (gamma > 0) or not np.isfinite(gamma):
             raise ValueError(f"gamma must be a positive finite number, got {gamma!r}.")
         gamma = float(gamma)
+
+    if exact_edf and not isinstance(smoothness, str):
+        raise ValueError(
+            f"exact_edf applies to the smoothness selection and has no meaning "
+            f"at a fixed smoothness={smoothness!r}; pass smoothness='auto' to "
+            f"use it."
+        )
+
+    if se and solver.lower() != "normal":
+        raise ValueError(
+            f"se=True needs the Cholesky factor of the normal equations, so it "
+            f"requires solver='normal', got solver={solver!r}."
+        )
 
     # Convert x, y, z to flat numpy arrays
     x = np.asarray(x, dtype=float).ravel()
@@ -355,6 +376,8 @@ def validate_inputs(
     params = {
         "smoothness": smoothness,
         "gamma": gamma,
+        "exact_edf": exact_edf,
+        "se": se,
         "maxiter": maxiter,
         "extend": extend,
         "autoscale": autoscale,

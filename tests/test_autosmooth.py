@@ -297,3 +297,122 @@ def test_selection_is_seed_stable_into_the_interpolating_fit():
         picks.append(sm)
 
     assert max(picks) / min(picks) < 1.05
+
+
+def test_exact_edf_matches_a_dense_trace():
+    """The selected inverse must give the same tr(M^-1 A'A) a dense inverse does."""
+    from pygridfit.autosmooth import _lambda_scale, _Scorer
+
+    A, Areg, z = _matrices(n=300, res=15)
+    scorer = _Scorer(A, Areg, z, n_probe=8, seed=0, gamma=1.2, exact_edf=True)
+
+    smoothness = 2.0
+    _, _, edf = scorer.score(smoothness)
+
+    lam = smoothness * _lambda_scale(A, Areg)
+    M = np.asarray((A.T @ A + lam * lam * (Areg.T @ Areg)).todense())
+    AtA = np.asarray((A.T @ A).todense())
+    assert edf == pytest.approx(float(np.trace(np.linalg.inv(M) @ AtA)), rel=1e-10)
+
+
+def test_exact_edf_does_not_move_with_the_probe_seed():
+    """An exact trace has no seed, so neither does the selection it drives."""
+    A, Areg, z = _matrices()
+
+    picks = [select_smoothness(A, Areg, z, seed=s, exact_edf=True) for s in range(4)]
+    assert {sm for sm, _ in picks} == {picks[0][0]}
+    assert {info["edf"] for _, info in picks} == {picks[0][1]["edf"]}
+
+
+def test_exact_edf_ignores_the_probe_count_too():
+    A, Areg, z = _matrices()
+
+    one, _ = select_smoothness(A, Areg, z, n_probe=1, exact_edf=True)
+    many, _ = select_smoothness(A, Areg, z, n_probe=32, exact_edf=True)
+    assert one == many
+
+
+def test_exact_edf_rejects_the_bracket_floor_at_gamma_one():
+    """At gamma=1 the floor is only competitive when the trace is estimated.
+
+    RSS and the denominator both vanish where the fit interpolates, but RSS
+    goes as the square, so the ratio tends to a finite plateau the interior
+    minimum beats. Probe error in the denominator is what turns that plateau
+    into a spuriously small score.
+    """
+    from pygridfit.autosmooth import _Scorer
+
+    A, Areg, z = _matrices(n=700, res=60)
+    scorer = _Scorer(A, Areg, z, n_probe=8, seed=0, gamma=1.0, exact_edf=True)
+
+    floor, _, edf_floor = scorer.score(1e-4)  # the default bounds[0]
+    interior, _, _ = scorer.score(10.0)
+
+    assert edf_floor < scorer.n  # the trace never reaches n
+    assert np.isfinite(floor) and floor > interior
+
+
+def test_exact_edf_finds_an_interior_minimum_at_gamma_one():
+    """The selection at gamma=1 is what the exact trace is for.
+
+    Under probes the score at the interpolating end is set by their error, the
+    search runs onto bounds[0] and the answer tracks the bracket.
+    """
+    A, Areg, z = _matrices(n=700, res=60)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # at_bound would warn
+        sm, info = select_smoothness(A, Areg, z, gamma=1.0, exact_edf=True)
+
+    assert info["at_bound"] is None
+    assert 1e-4 < sm < 1e4
+
+
+@pytest.mark.parametrize("smoothness", [1.0, [1.0, 3.0]])
+def test_exact_edf_at_a_fixed_smoothness_is_an_error_not_a_no_op(smoothness):
+    x, y, z = _sample(n=400)
+    xn, yn = _nodes(res=20)
+    with pytest.raises(ValueError, match="no meaning at a fixed smoothness"):
+        GridFit(x, y, z, xn, yn, smoothness=smoothness, extend="always", exact_edf=True)
+
+
+def test_exact_edf_reaches_the_selector_through_gridfit():
+    x, y, z = _sample(n=400)
+    xn, yn = _nodes(res=20)
+
+    gf = GridFit(
+        x, y, z, xn, yn, smoothness="auto", extend="always", exact_edf=True
+    ).fit()
+    bare, info = select_smoothness(
+        *_matrices_from(x, y, z, xn, yn), exact_edf=True, gamma=1.2
+    )
+
+    assert gf.smoothness_ == bare
+    assert gf.edf_ == info["edf"]
+
+
+def _matrices_from(x, y, z, xn, yn):
+    """A, Areg and z for an already-sampled dataset."""
+    from pygridfit import interpolation, regularizers, utils
+
+    _, data = utils.validate_inputs(
+        x=x,
+        y=y,
+        z=z,
+        xnodes=xn,
+        ynodes=yn,
+        smoothness=1.0,
+        maxiter=None,
+        extend="always",
+        autoscale="on",
+        xscale=1.0,
+        yscale=1.0,
+        interp="triangle",
+        regularizer="gradient",
+        solver="normal",
+    )
+    A = interpolation.build_interpolation_matrix(data, method="triangle")
+    Areg = regularizers.build_regularizer_matrix(
+        data, reg_type="gradient", smoothness=1.0
+    )
+    return A, Areg, data["z"]
