@@ -24,11 +24,12 @@ of M, which is exact and costs orders of magnitude more per candidate.
 default of 1.2 follows Kim & Gu. Where the fit interpolates, ``tr(H)``
 approaches ``n`` and the denominator at ``gamma = 1`` approaches zero. Under
 the probes the score there is set by their error rather than by the data. An
-exact trace restores it over the default bracket, since RSS vanishes as the
-square of the denominator and the ratio tends to a finite plateau; ``n - edf``
-is still a cancellation in floating point, so far enough below the bracket the
-plateau breaks whatever the trace. Larger ``gamma`` holds the denominator away
-from zero and smooths more.
+exact trace removes that error but not the cancellation: ``n - edf`` is a
+difference of nearly equal doubles, and wherever it falls below roughly
+``sqrt(eps) * n`` the computed denominator carries no digits and the score is
+meaningless whatever the trace. Larger ``gamma`` holds the denominator away from
+zero and smooths more, which is the only mitigation that does not depend on the
+system.
 """
 
 import warnings
@@ -171,7 +172,9 @@ def select_smoothness(
     gamma : float, optional
         Inflation of the effective degrees of freedom in the GCV denominator.
         Default 1.2. Larger values smooth more; values at or below 1.0 leave
-        the denominator near zero where the fit interpolates.
+        the denominator near zero where the fit interpolates. The criterion
+        counts every residual as independent evidence, so spatially correlated
+        residuals make it undersmooth and want a larger value.
     n_probe : int, optional
         Hutchinson probe vectors for the trace estimate. Default 8. Ignored
         when `exact_edf` is True.
@@ -181,13 +184,20 @@ def select_smoothness(
     exact_edf : bool, optional
         Take the effective degrees of freedom from a selected inverse of M
         instead of from Hutchinson probes. Default False. The result no longer
-        depends on `seed` or `n_probe`, and `gamma` at or below 1.0 becomes
-        usable over the default `bounds`. It does not make an arbitrarily low
-        `bounds[0]` safe there: the denominator `n - edf` still cancels, and
-        once it falls below roughly `sqrt(eps) * n` the computed value carries
-        no digits and the score at that end is meaningless again. Every
-        candidate costs a full sweep over the Cholesky factor rather than one
-        extra multi-column solve, which is orders of magnitude more work per
+        depends on `seed` or `n_probe`.
+
+        It does not make `gamma` at or below 1.0 safe. The denominator
+        `n - edf` still cancels, and wherever it falls below roughly
+        `sqrt(eps) * n` the computed value carries no digits, so the score at
+        that end is meaningless whatever the trace. Whether `bounds[0]` reaches
+        that region is a property of the system rather than of the value: where
+        there are many nodes per datum the fit interpolates at the low end, and
+        the default `bounds[0]` can already be inside it. Golden-section never
+        evaluates the endpoints, so a search can return an interior minimum
+        while the bracket end scores lower than everything it looked at.
+
+        Every candidate costs a full sweep over the Cholesky factor rather than
+        one extra multi-column solve, which is orders of magnitude more work per
         candidate and grows with the node count.
 
     Returns

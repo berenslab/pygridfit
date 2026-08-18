@@ -94,21 +94,26 @@ class GridFit:
             autoscale="on" until after the first pass.
         gamma : float, optional
             Only with smoothness="auto": how much the GCV criterion inflates the
-            effective degrees of freedom, which sets the length scale the
-            selection is optimal for. None uses autosmooth's default of 1.2,
-            calibrated to predicting across a gap of a few node spacings. Raise
-            it when the surface has to carry well past its data, where that
-            choice is measurably too rough. Passing it at a fixed smoothness is
-            an error, not a no-op.
+            effective degrees of freedom in its denominator. Larger values
+            smooth more. None uses autosmooth's default of 1.2. The criterion
+            counts every residual as independent evidence, so data whose
+            residuals are spatially correlated -- repeated measurements of one
+            structure, or any aggregate taken over overlapping windows, which
+            correlates neighbours out to the window width -- wants a larger
+            value than data whose errors are independent. Passing it at a fixed
+            smoothness is an error, not a no-op.
         exact_edf : bool, default=False
             Only with smoothness="auto": take the effective degrees of freedom
             in the GCV score from a selected inverse instead of from Hutchinson
-            probes. The selection then no longer moves with the probe seed, and
-            `gamma` at or below 1.0 becomes usable over the selector's default
-            bounds. Every candidate costs a full sweep over the Cholesky factor,
-            which is orders of magnitude more than the refactorization it
-            accompanies, so the search goes from seconds to minutes on a large
-            grid. Passing it at a fixed smoothness is an error, not a no-op.
+            probes. The selection then no longer moves with the probe seed. It
+            does not make `gamma` at or below 1.0 safe: the GCV denominator
+            still cancels near the interpolating end, and whether the search
+            bracket reaches that region depends on the data rather than on the
+            bracket. Every candidate costs a full sweep over the Cholesky
+            factor, which is orders of magnitude more than the refactorization
+            it accompanies, so the search goes from seconds to minutes on a
+            large grid. Passing it at a fixed smoothness is an error, not a
+            no-op.
         se : bool, default=False
             Also compute the pointwise standard error of the fitted surface into
             `se_grid`, and an exact `edf_`, from a selected inverse of the
