@@ -304,7 +304,7 @@ def test_extend_clamp_pulls_boundary_toward_outside_data():
     rng, xi, yi, nodes = _bounded_case()
     zi = np.zeros_like(xi)
     # Many points just past x=1 with z=10 should lift the x=1 edge under
-    # clamp, and be ignored under drop.
+    # clamp and be ignored under drop.
     xo = np.full(100, 1.5)
     yo = rng.uniform(0, 1, 100)
     zo = np.full(100, 10.0)

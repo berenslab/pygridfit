@@ -185,18 +185,16 @@ def validate_inputs(
     maxiter : int or None
         Iteration limit for iterative solvers; if None, a default is chosen.
     extend : str
-        Behavior for data outside the node bounds:
-
-        - 'never': raise an error.
-        - 'warning': move the boundary nodes out to enclose the data, and say so.
-        - 'always': move the boundary nodes out to enclose the data, silently.
-        - 'drop': keep the nodes, and discard the points lying outside them.
-        - 'clamp': keep the nodes, and move each point lying outside them onto
-          the nearest boundary (x and y clipped independently), so it still
-          constrains the surface there.
+        Behaviour for data lying outside the provided node ranges:
+        - "never": raises an error 
+        - "warning": move the boundary nodes out to enclose the data and notify via warning
+        - "always": move the boundary nodes out to enclose the data silently
+        - "drop": keep the nodes and discard the points outside them
+        - "clamp": keep the nodes and move each outside point onto the nearest boundary
+            e.g. (0.5, 1.2) on a unit-square grid is fitted as (0.5, 1.0)
 
         Under 'drop' and 'clamp' the returned data["x"], data["y"], data["z"]
-        are the points actually fitted: filtered, or with clipped coordinates.
+        are the points actually fitted: filtered or with clipped coordinates.
     autoscale : str
         If 'on', xscale, yscale are set to mean cell size. Then turned 'off'.
     xscale, yscale : float
@@ -304,7 +302,7 @@ def validate_inputs(
         raise ValueError("x, y, z must be of the same length.")
 
     # Keep the nodes as given and bring the data inside them instead. Done
-    # before maybe_extend, which then has nothing left to act on.
+    # before maybe_extend so it has nothing to act on.
     if extend == "drop":
         inside = (
             (x >= xnodes_arr[0])
