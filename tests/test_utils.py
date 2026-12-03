@@ -388,3 +388,71 @@ def test_validate_inputs_accepts_int_and_list_nodes():
         results.append(data["xnodes"])
     assert np.allclose(results[0], results[1])
     assert results[0].dtype == np.float64
+
+
+def _validate(x, y, z, extend, nodes=(0.0, 0.5, 1.0)):
+    return validate_inputs(
+        x,
+        y,
+        z,
+        xnodes=np.array(nodes),
+        ynodes=np.array(nodes),
+        smoothness=1.0,
+        maxiter=None,
+        extend=extend,
+        autoscale="off",
+        xscale=1.0,
+        yscale=1.0,
+        interp="triangle",
+        regularizer="gradient",
+        solver="normal",
+    )
+
+
+def test_validate_inputs_drop_discards_outside_points():
+    x = np.array([-0.4, 0.2, 0.8, 0.5, 0.3, 1.0])
+    y = np.array([0.2, 0.7, 1.2, 0.5, 0.0, 1.0])
+    z = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+
+    _, data = _validate(x, y, z, "drop")
+
+    # Nodes untouched; points on the boundary are kept.
+    assert np.array_equal(data["xnodes"], [0.0, 0.5, 1.0])
+    assert np.array_equal(data["ynodes"], [0.0, 0.5, 1.0])
+    assert np.array_equal(data["x"], [0.2, 0.5, 0.3, 1.0])
+    assert np.array_equal(data["y"], [0.7, 0.5, 0.0, 1.0])
+    assert np.array_equal(data["z"], [2.0, 4.0, 5.0, 6.0])
+    assert len(data["tx"]) == len(data["ind"]) == 4
+
+
+def test_validate_inputs_drop_too_few_left():
+    x = np.array([-1.0, 2.0, 0.5, 0.2])
+    y = np.array([0.5, 0.5, 3.0, 0.2])
+    z = np.ones(4)
+    with pytest.raises(ValueError, match="extend='drop' left 1 point"):
+        _validate(x, y, z, "drop")
+
+
+def test_validate_inputs_clamp_moves_points_to_boundary():
+    x = np.array([0.5, -0.4, 1.3, 0.2])
+    y = np.array([1.2, -2.0, 0.4, 0.2])
+    z = np.array([1.0, 2.0, 3.0, 4.0])
+
+    _, data = _validate(x, y, z, "clamp")
+
+    assert np.array_equal(data["xnodes"], [0.0, 0.5, 1.0])
+    assert np.array_equal(data["ynodes"], [0.0, 0.5, 1.0])
+    assert np.array_equal(data["x"], [0.5, 0.0, 1.0, 0.2])
+    assert np.array_equal(data["y"], [1.0, 0.0, 0.4, 0.2])
+    assert np.array_equal(data["z"], z)
+    # Interpolation weights stay inside their cells.
+    assert np.all((data["tx"] >= 0) & (data["tx"] <= 1))
+    assert np.all((data["ty"] >= 0) & (data["ty"] <= 1))
+
+
+def test_validate_inputs_caller_arrays_untouched_by_clamp():
+    x = np.array([0.5, -0.4, 1.3, 0.2])
+    y = np.array([1.2, -2.0, 0.4, 0.2])
+    x0, y0 = x.copy(), y.copy()
+    _validate(x, y, np.ones(4), "clamp")
+    assert np.array_equal(x, x0) and np.array_equal(y, y0)
