@@ -67,7 +67,7 @@ class GridFit:
             value it settled on is left in `smoothness_`.
         extend : {"never", "warning", "always", "drop", "clamp"}, default="warning"
             Behaviour for data lying outside the provided node ranges:
-            - "never" raises an error 
+            - "never" raises an error
             - "warning" and "always" move the boundary nodes out to enclose the data,
               with or without raising a warning
             - "drop" keeps the nodes and discards the points outside them
@@ -241,7 +241,7 @@ class TiledGridFit:
             Smoothing parameter (same as in GridFit).
         extend : {"never", "warning", "always", "drop", "clamp"}, default="warning"
             Behaviour for data lying outside the provided node ranges:
-            - "never" raises an error 
+            - "never" raises an error
             - "warning" and "always" move the boundary nodes out to enclose the data,
                 with or without raising a warning
             - "drop" keeps the nodes and discards the points outside them

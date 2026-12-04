@@ -164,7 +164,7 @@ class GamFit:
             :meth:`summary` reports that under `discrete_fallback`.
         extend : {"never", "warning", "always", "drop", "clamp"}, default="warning"
             Behaviour for data lying outside the provided node ranges:
-            - "never" raises an error 
+            - "never" raises an error
             - "warning" and "always" move the boundary nodes out to enclose the data,
                 with or without raising a warning
             - "drop" keeps the nodes and discards the points outside them

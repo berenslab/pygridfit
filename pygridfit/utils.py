@@ -186,7 +186,7 @@ def validate_inputs(
         Iteration limit for iterative solvers; if None, a default is chosen.
     extend : str
         Behaviour for data lying outside the provided node ranges:
-        - "never": raises an error 
+        - "never": raises an error
         - "warning": move the boundary nodes out to enclose the data and notify via warning
         - "always": move the boundary nodes out to enclose the data silently
         - "drop": keep the nodes and discard the points outside them
