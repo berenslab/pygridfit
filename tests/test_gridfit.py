@@ -257,3 +257,73 @@ def test_lsqr_does_not_report_a_converged_solve_as_a_failure(capsys):
         warnings.simplefilter("error")
         solve_system(A, Areg, data, smoothness=1.0, solver="lsqr", tol=0.1)
     assert capsys.readouterr().out == ""
+
+
+def _bounded_case():
+    rng = np.random.default_rng(0)
+    xi = rng.uniform(0, 1, 200)
+    yi = rng.uniform(0, 1, 200)
+    nodes = np.linspace(0, 1, 11)
+    return rng, xi, yi, nodes
+
+
+def test_extend_drop_ignores_outside_points():
+    rng, xi, yi, nodes = _bounded_case()
+    zi = xi + yi
+    # Outliers outside the grid with wild values must have no influence.
+    xo = rng.uniform(1.1, 2.0, 30)
+    yo = rng.uniform(0, 1, 30)
+    zo = np.full(30, 1e3)
+
+    inside_only = GridFit(xi, yi, zi, nodes, nodes).fit()
+    dropped = GridFit(
+        np.r_[xi, xo], np.r_[yi, yo], np.r_[zi, zo], nodes, nodes, extend="drop"
+    ).fit()
+
+    assert np.array_equal(dropped.data["xnodes"], nodes)
+    np.testing.assert_allclose(dropped.zgrid, inside_only.zgrid)
+
+
+def test_extend_clamp_equals_fit_on_clipped_coordinates():
+    rng, xi, yi, nodes = _bounded_case()
+    xo = np.r_[xi, rng.uniform(1.0, 1.5, 30), rng.uniform(0, 1, 30)]
+    yo = np.r_[yi, rng.uniform(0, 1, 30), rng.uniform(-0.5, 0.0, 30)]
+    z = np.sin(3 * xo) + yo
+
+    clamped = GridFit(xo, yo, z, nodes, nodes, extend="clamp").fit()
+    manual = GridFit(
+        np.clip(xo, 0, 1), np.clip(yo, 0, 1), z, nodes, nodes, extend="never"
+    ).fit()
+
+    assert np.array_equal(clamped.data["xnodes"], nodes)
+    assert np.array_equal(clamped.data["ynodes"], nodes)
+    np.testing.assert_allclose(clamped.zgrid, manual.zgrid)
+
+
+def test_extend_clamp_pulls_boundary_toward_outside_data():
+    rng, xi, yi, nodes = _bounded_case()
+    zi = np.zeros_like(xi)
+    # Many points just past x=1 with z=10 should lift the x=1 edge under
+    # clamp and be ignored under drop.
+    xo = np.full(100, 1.5)
+    yo = rng.uniform(0, 1, 100)
+    zo = np.full(100, 10.0)
+    args = (np.r_[xi, xo], np.r_[yi, yo], np.r_[zi, zo], nodes, nodes)
+
+    clamped = GridFit(*args, extend="clamp").fit()
+    dropped = GridFit(*args, extend="drop").fit()
+
+    assert clamped.zgrid[:, -1].mean() > 1.0
+    assert abs(dropped.zgrid[:, -1].mean()) < 1e-6
+
+
+@pytest.mark.parametrize("extend", ["drop", "clamp"])
+def test_tiled_extend_drop_clamp_keep_nodes(extend):
+    rng = np.random.default_rng(1)
+    x = rng.uniform(-0.2, 1.2, 800)
+    y = rng.uniform(-0.2, 1.2, 800)
+    z = x * y
+    nodes = np.linspace(0, 1, 31)
+    tgf = TiledGridFit(x, y, z, nodes, nodes, extend=extend, tilesize=12).fit()
+    assert np.array_equal(tgf.data["xnodes"], nodes)
+    assert np.all(np.isfinite(tgf.zgrid))

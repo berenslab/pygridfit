@@ -162,8 +162,14 @@ class GamFit:
             fit fails to converge -- which happens on strongly anisotropic
             `bs="te"` fits -- it is silently redone uncompressed, and
             :meth:`summary` reports that under `discrete_fallback`.
-        extend : {"never", "warning", "always"}, default="warning"
-            Behavior for data lying outside the node ranges.
+        extend : {"never", "warning", "always", "drop", "clamp"}, default="warning"
+            Behaviour for data lying outside the provided node ranges:
+            - "never" raises an error
+            - "warning" and "always" move the boundary nodes out to enclose the data,
+                with or without raising a warning
+            - "drop" keeps the nodes and discards the points outside them
+            - "clamp" keeps the nodes and moves each outside point onto the nearest boundary
+                e.g. (0.5, 1.2) on a unit-square grid is fitted as (0.5, 1.0)
         gamma : float, default=1.0
             Multiplier on the effective degrees of freedom in the selection
             criterion. Values above 1 give smoother fits.
