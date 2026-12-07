@@ -65,8 +65,14 @@ class GridFit:
             anisotropic smoothing, or "auto" to choose a scalar from the data by
             generalized cross-validation. "auto" requires solver="normal"; the
             value it settled on is left in `smoothness_`.
-        extend : {"never", "warning", "always"}, default="warning"
-            Behavior for data lying outside the provided node ranges.
+        extend : {"never", "warning", "always", "drop", "clamp"}, default="warning"
+            Behaviour for data lying outside the provided node ranges:
+            - "never" raises an error
+            - "warning" and "always" move the boundary nodes out to enclose the data,
+              with or without raising a warning
+            - "drop" keeps the nodes and discards the points outside them
+            - "clamp" keeps the nodes and moves each outside point onto the nearest boundary
+              e.g. (0.5, 1.2) on a unit-square grid is fitted as (0.5, 1.0)
         interp : {"triangle", "bilinear", "nearest"}, default="triangle"
             Interpolation scheme used to build the interpolation matrix A.
         regularizer : {"gradient", "diffusion", "springs"}, default="gradient"
@@ -233,8 +239,14 @@ class TiledGridFit:
             Grid definition. If int, nodes are auto-generated from min->max of x or y.
         smoothness : float or np.ndarray, default=1.0
             Smoothing parameter (same as in GridFit).
-        extend : {"never", "warning", "always"}, default="warning"
-            Behavior for data beyond node bounds.
+        extend : {"never", "warning", "always", "drop", "clamp"}, default="warning"
+            Behaviour for data lying outside the provided node ranges:
+            - "never" raises an error
+            - "warning" and "always" move the boundary nodes out to enclose the data,
+                with or without raising a warning
+            - "drop" keeps the nodes and discards the points outside them
+            - "clamp" keeps the nodes and moves each outside point onto the nearest boundary
+                e.g. (0.5, 1.2) on a unit-square grid is fitted as (0.5, 1.0)
         interp : {"triangle","bilinear","nearest"}, default="triangle"
             Interpolation method for building A.
         regularizer : {"gradient","diffusion","springs"}, default="gradient"

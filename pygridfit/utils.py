@@ -52,7 +52,8 @@ def check_params(
     smoothness : float | list[float] | NDArray[np.float64] | None
         Desired smoothing parameter (scalar or up to 2-element array).
     extend : str
-        Behavior for data outside node bounds. One of ["never","warning","always"].
+        Behavior for data outside node bounds. One of
+        ["never","warning","always","drop","clamp"].
     interp : str
         Interpolation type. One of ["bilinear","nearest","triangle"].
     regularizer : str
@@ -100,7 +101,7 @@ def check_params(
     # ----------------------------------------------------------------
     # 2) Validate extend
     # ----------------------------------------------------------------
-    valid_extend = ["never", "warning", "always"]
+    valid_extend = ["never", "warning", "always", "drop", "clamp"]
     extend = _resolve_abbrev(extend, valid_extend, "extend")
 
     # ----------------------------------------------------------------
@@ -184,7 +185,16 @@ def validate_inputs(
     maxiter : int or None
         Iteration limit for iterative solvers; if None, a default is chosen.
     extend : str
-        Bound extension behavior, e.g. 'never','warning','always'.
+        Behaviour for data lying outside the provided node ranges:
+        - "never": raises an error
+        - "warning": move the boundary nodes out to enclose the data and notify via warning
+        - "always": move the boundary nodes out to enclose the data silently
+        - "drop": keep the nodes and discard the points outside them
+        - "clamp": keep the nodes and move each outside point onto the nearest boundary
+            e.g. (0.5, 1.2) on a unit-square grid is fitted as (0.5, 1.0)
+
+        Under 'drop' and 'clamp' the returned data["x"], data["y"], data["z"]
+        are the points actually fitted: filtered or with clipped coordinates.
     autoscale : str
         If 'on', xscale, yscale are set to mean cell size. Then turned 'off'.
     xscale, yscale : float
@@ -290,6 +300,25 @@ def validate_inputs(
     # Check x, y, z lengths
     if len(x) != len(y) or len(x) != len(z):
         raise ValueError("x, y, z must be of the same length.")
+
+    # Keep the nodes as given and bring the data inside them instead. Done
+    # before maybe_extend so it has nothing to act on.
+    if extend == "drop":
+        inside = (
+            (x >= xnodes_arr[0])
+            & (x <= xnodes_arr[-1])
+            & (y >= ynodes_arr[0])
+            & (y <= ynodes_arr[-1])
+        )
+        x, y, z = x[inside], y[inside], z[inside]
+        if len(x) < 3:
+            raise ValueError(
+                f"Insufficient data for surface estimation: extend='drop' left "
+                f"{len(x)} point(s) inside the node bounds (need at least 3)."
+            )
+    elif extend == "clamp":
+        x = np.clip(x, xnodes_arr[0], xnodes_arr[-1])
+        y = np.clip(y, ynodes_arr[0], ynodes_arr[-1])
 
     # Function to adjust node arrays if data extends beyond them
     def maybe_extend(
