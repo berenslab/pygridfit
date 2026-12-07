@@ -1,3 +1,6 @@
+import importlib
+import warnings
+
 import numpy as np
 import pytest
 
@@ -175,8 +178,40 @@ def test_summary_reports_saturation():
     assert 0.0 <= roomy["deviance_explained"] <= 1.0
 
 
-def test_discrete_falls_back_when_it_fails_to_converge():
-    """The compressed path returns a wrong edf rather than raising, so catch it."""
+def test_discrete_falls_back_when_it_fails_to_converge(monkeypatch):
+    """A discrete fit that warns "did not converge" is redone uncompressed.
+
+    `bam` is wrapped so that every discrete fit emits that warning.
+    """
+    bam_module = importlib.import_module("hea.models.bam")
+    real_bam = bam_module.bam
+
+    def bam(*args, discrete, **kwargs):
+        model = real_bam(*args, discrete=discrete, **kwargs)
+        if discrete:
+            warnings.warn("PIRLS algorithm did not converge", stacklevel=2)
+        return model
+
+    monkeypatch.setattr(bam_module, "bam", bam)
+    x, y, z = _sample()
+    xn, yn = _nodes()
+
+    auto = GamFit(x, y, z, xn, yn, k=10, bs="te").fit()
+    plain = GamFit(x, y, z, xn, yn, k=10, bs="te", discrete=False).fit()
+
+    assert auto.discrete_fallback is True
+    assert auto.summary()["discrete_fallback"] is True
+    assert plain.discrete_fallback is False
+    # having fallen back, it is the fit it fell back to
+    assert auto.edf == plain.edf
+    np.testing.assert_array_equal(auto.zgrid, plain.zgrid)
+
+
+def test_default_fit_reports_the_uncompressed_edf_on_anisotropic_data():
+    """The default fit's edf is within 0.5 of the uncompressed fit's.
+
+    The data vary strongly along x and only linearly along y.
+    """
     rng = np.random.default_rng(11)
     n = 2500
     x, y = rng.uniform(0, 100, n), rng.uniform(0, 100, n)
@@ -188,9 +223,6 @@ def test_discrete_falls_back_when_it_fails_to_converge():
         x, y, z, xn, yn, k=10, bs="te", discrete=False, extend="always"
     ).fit()
 
-    assert auto.discrete_fallback is True
-    assert auto.summary()["discrete_fallback"] is True
-    # having fallen back, it must agree with the path it fell back to
     assert abs(auto.edf - plain.edf) < 0.5
 
 

@@ -7,13 +7,13 @@ name = "pygridfit"
 version = "0.2.1"
 description = "Python Port of gridfit (John D'Errico, 2006)"
 authors = []
-requires-python = ">=3.10.0"
+requires-python = ">=3.11.0"
 # GPL rather than BSD because `hea` is GPL-3.0-or-later and every fitting path
 # imports it. NOTICE records the BSD-2 terms the ported gridfit code keeps.
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
-    "hea>=0.1.10",
+    "hea>=0.2.1",
     "matplotlib>=3.9.4",
     "numpy>=2.0.2",
     "pytest>=8.3.5",
@@ -39,7 +39,7 @@ dev = [
 # stays reproducible when those defaults change.
 line-length = 88
 indent-width = 4
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.format]
 quote-style = "double"
